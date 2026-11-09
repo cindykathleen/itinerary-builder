@@ -263,8 +263,8 @@ export default function ItinerarySections({
       <div
         className={styles.grid}
         style={{
-          gridTemplateColumns: `120px repeat(${days.length}, minmax(160px, 1fr))`,
-          minWidth: `calc(120px + ${days.length} * 160px)`,
+          gridTemplateColumns: `120px repeat(${days.length}, minmax(175px, 1fr))`,
+          minWidth: `calc(120px + ${days.length} * 175px)`,
         }}
       >
         <div className={styles.corner} />

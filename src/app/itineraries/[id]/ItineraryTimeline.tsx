@@ -1097,9 +1097,9 @@ export default function ItineraryTimeline({
       <div
         className={styles.grid}
         style={{
-          gridTemplateColumns: `96px repeat(${days.length}, minmax(152px, 1fr))`,
+          gridTemplateColumns: `96px repeat(${days.length}, minmax(175px, 1fr))`,
           gridTemplateRows: `auto repeat(${slots.length}, 40px)`,
-          minWidth: `calc(96px + ${days.length} * 152px)`,
+          minWidth: `calc(96px + ${days.length} * 175px)`,
         }}
       >
         <div className={styles.corner}>
