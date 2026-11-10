@@ -135,8 +135,7 @@
   justify-content: center;
   min-width: 0;
   min-height: 0;
-  margin: 2px;
-  padding: 0 8px;
+  padding: 0;
   overflow: hidden;
   border-radius: 8px;
   cursor: pointer;
@@ -280,6 +279,7 @@
   display: -webkit-box;
   width: 100%;
   min-width: 0;
+  padding: 8px 24px;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--lines);

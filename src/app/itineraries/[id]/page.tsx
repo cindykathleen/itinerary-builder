@@ -227,6 +227,7 @@ export default async function ItineraryPage({
       googlePlaceName: activity.googlePlaceName,
       googlePlaceAddress: activity.googlePlaceAddress,
       startDate: activity.startDate,
+      placed: activity.sectionId !== null,
       sidebarPosition: activity.sidebarPosition,
     }));
 

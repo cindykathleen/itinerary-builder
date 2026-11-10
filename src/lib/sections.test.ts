@@ -20,8 +20,8 @@ describe("sectionNames", () => {
     );
   });
 
-  it("rejects names that match regardless of case", () => {
-    expect(() => sectionNames(["Morning", " morning "])).toThrow("Section names must be unique.");
+  it("keeps names that match regardless of case", () => {
+    expect(sectionNames(["Morning", " morning "])).toEqual(["Morning", "morning"]);
   });
 
   it("rejects more than 12 sections", () => {

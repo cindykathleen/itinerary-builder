@@ -181,8 +181,6 @@ export default function ActivityCreate({
             />
           </div>
 
-          {inSection ? <input type="hidden" name="inSidebar" value="false" /> : null}
-
           {fromTimeline && !inSection ? (
             <>
               <input type="hidden" name="inSidebar" value={addToSidebar ? "true" : "false"} />

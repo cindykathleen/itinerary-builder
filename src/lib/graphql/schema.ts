@@ -1994,7 +1994,7 @@ export const schema = createSchema({
           }>(
             `INSERT INTO activities (
                itinerary_id, category_id, stop_id, place_id, name, note,
-               section_id, section_date, position, in_sidebar
+               section_id, section_date, position, in_sidebar, sidebar_position
              )
              VALUES (
                $1,
@@ -2011,7 +2011,15 @@ export const schema = createSchema({
                  WHERE section_id = $7
                    AND section_date = $8
                ),
-               false
+               $9,
+               CASE WHEN $9 THEN (
+                 SELECT COALESCE(MAX(sidebar_position), -1) + 1
+                 FROM activities
+                 WHERE itinerary_id = $1
+                   AND category_id IS NOT DISTINCT FROM $2::uuid
+                   AND in_sidebar = true
+                   AND ($3::uuid IS NULL OR section_id IS NOT NULL)
+               ) ELSE NULL END
              )
              RETURNING id, name, note, category_id, stop_id`,
             [
@@ -2023,6 +2031,7 @@ export const schema = createSchema({
               note || null,
               sectionId,
               sectionDate,
+              inSidebar,
             ],
           );
           const activity = placed.rows[0];
@@ -2262,7 +2271,8 @@ export const schema = createSchema({
                  AND siblings.id <> activities.id
                  AND (
                    activities.stop_id IS NULL
-                   OR (siblings.start_at IS NOT NULL) = (activities.start_at IS NOT NULL)
+                   OR (siblings.start_at IS NOT NULL OR siblings.section_id IS NOT NULL)
+                      = (activities.start_at IS NOT NULL OR activities.section_id IS NOT NULL)
                  )
              )
              WHERE id = $1`,
@@ -2611,7 +2621,6 @@ export const schema = createSchema({
           const index = Math.min(args.position, without.length);
           const nextIds = [...without.slice(0, index), args.id, ...without.slice(index)];
           const unchanged =
-            !activity.in_sidebar &&
             activity.section_id === sectionId &&
             activity.section_date === date &&
             currentIds.length === nextIds.length &&
@@ -2658,11 +2667,21 @@ export const schema = createSchema({
                  position = $4,
                  start_at = NULL,
                  end_at = NULL,
-                 in_sidebar = false,
-                 sidebar_position = NULL,
+                 sidebar_position = CASE
+                   WHEN $5::boolean OR in_sidebar = false OR stop_id IS NULL THEN sidebar_position
+                   ELSE (
+                     SELECT COALESCE(MAX(siblings.sidebar_position), -1) + 1
+                     FROM activities AS siblings
+                     WHERE siblings.itinerary_id = activities.itinerary_id
+                       AND siblings.category_id IS NOT DISTINCT FROM activities.category_id
+                       AND siblings.in_sidebar = true
+                       AND siblings.id <> activities.id
+                       AND siblings.section_id IS NOT NULL
+                   )
+                 END,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $1`,
-            [args.id, sectionId, date, index],
+            [args.id, sectionId, date, index, activity.section_id !== null],
           );
           await client.query("COMMIT");
           return true;
@@ -2700,7 +2719,8 @@ export const schema = createSchema({
             in_sidebar: boolean;
             scheduled: boolean;
           }>(
-            `SELECT category_id, stop_id, in_sidebar, start_at IS NOT NULL AS scheduled
+            `SELECT category_id, stop_id, in_sidebar,
+                    (start_at IS NOT NULL OR section_id IS NOT NULL) AS scheduled
              FROM activities
              WHERE id = $1
                AND itinerary_id = $2
@@ -2724,13 +2744,16 @@ export const schema = createSchema({
 
           const staysOpen = current.stop_id === null;
           const siblings = await client.query<{ id: string; scheduled: boolean }>(
-            `SELECT id, start_at IS NOT NULL AS scheduled
+            `SELECT id, (start_at IS NOT NULL OR section_id IS NOT NULL) AS scheduled
              FROM activities
              WHERE itinerary_id = $1
                AND category_id IS NOT DISTINCT FROM $2::uuid
                AND in_sidebar = true
              ORDER BY
-               CASE WHEN $3::uuid IS NULL THEN 0 ELSE (start_at IS NOT NULL)::int END,
+               CASE
+                 WHEN $3::uuid IS NULL THEN 0
+                 ELSE (start_at IS NOT NULL OR section_id IS NOT NULL)::int
+               END,
                sidebar_position NULLS LAST,
                created_at,
                id

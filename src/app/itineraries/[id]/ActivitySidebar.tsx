@@ -22,6 +22,7 @@ type SidebarActivity = {
   googlePlaceName: string | null;
   googlePlaceAddress: string | null;
   startDate: string | null;
+  placed: boolean;
   sidebarPosition: number | null;
 };
 
@@ -36,7 +37,7 @@ function SubmitButton({ label, disabled }: { label: string; disabled?: boolean }
 }
 
 function onItinerary(activity: SidebarActivity) {
-  return activity.stopId !== null && activity.startDate !== null;
+  return activity.stopId !== null && (activity.startDate !== null || activity.placed);
 }
 
 function listedActivities(activities: SidebarActivity[]) {

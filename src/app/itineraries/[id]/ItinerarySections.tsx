@@ -107,9 +107,6 @@ export default function ItinerarySections({
     setItems(activities);
   }
 
-  const stopName = (stopId: string | null) =>
-    stops.find((stop) => stop.id === stopId)?.name ?? "";
-
   const cellItems = (sectionId: string, date: string) =>
     items
       .filter((activity) => activity.sectionId === sectionId && activity.sectionDate === date)
@@ -145,7 +142,7 @@ export default function ItinerarySections({
         sectionId,
         sectionDate: date,
         position,
-      }).map((item) => (item.id === id ? { ...item, inSidebar: false } : item)),
+      }),
     );
     setDropTarget(null);
 
@@ -271,7 +268,7 @@ export default function ItinerarySections({
         {days.map((day, column) => (
           <div
             key={day.iso}
-            className={timelineStyles.day}
+            className={[timelineStyles.day, column === 0 ? styles.firstColumn : ""].filter(Boolean).join(" ")}
             style={{ gridColumn: column + 2, gridRow: 1 }}
           >
             <DayHeader
@@ -296,7 +293,9 @@ export default function ItinerarySections({
               return (
                 <div
                   key={`${section.id}-${day.iso}`}
-                  className={[styles.cell, cellTarget ? styles.cellOver : ""].filter(Boolean).join(" ")}
+                  className={[styles.cell, column === 0 ? styles.firstColumn : "", cellTarget ? styles.cellOver : ""]
+                    .filter(Boolean)
+                    .join(" ")}
                   data-date={day.iso}
                   data-section={section.name}
                   style={{ gridColumn: column + 2, gridRow: row + 2 }}
@@ -327,8 +326,6 @@ export default function ItinerarySections({
                 >
                   {placed.map((activity) => {
                     const note = activity.note?.trim() ?? "";
-                    const place = activity.googlePlaceName?.trim() ?? "";
-                    const stop = stopName(activity.stopId);
                     const highlighted =
                       highlight?.hoveredId === activity.id ||
                       (highlight?.hoveredPlaceId !== null &&
@@ -339,9 +336,10 @@ export default function ItinerarySections({
                         key={activity.id}
                         data-activity-id={activity.id}
                         className={[
+                          timelineStyles.block,
                           styles.card,
                           cellTarget && dropTarget?.beforeId === activity.id ? styles.cardDropBefore : "",
-                          highlighted ? styles.cardHighlighted : "",
+                          highlighted ? timelineStyles.blockHighlighted : "",
                         ]
                           .filter(Boolean)
                           .join(" ")}
@@ -396,12 +394,33 @@ export default function ItinerarySections({
                           void moveActivity(id, section.id, day.iso, beforeId);
                         }}
                       >
-                        <span className={styles.cardName}>{activity.name}</span>
-                        {stop ? <span className={styles.cardMeta}>{stop}</span> : null}
-                        {place ? <span className={styles.cardMeta}>{place}</span> : null}
-                        {note ? <span className={styles.cardNote}>{note}</span> : null}
+                        <span className={`${timelineStyles.blockName} ${styles.cardName}`}>{activity.name}</span>
+                        {note ? (
+                          <span className={timelineStyles.noteMark} aria-hidden="true">
+                            <svg viewBox="0 0 16 16" width="16" height="16" fill="none">
+                              <path
+                                d="M4 2.75h5.15L12.25 5.9V13.25H4V2.75Z"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                strokeLinejoin="round"
+                              />
+                              <path
+                                d="M9 2.75V6h3.25"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                strokeLinejoin="round"
+                              />
+                              <path
+                                d="M6 8.25h4M6 10.5h2.75"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          </span>
+                        ) : null}
                         <button
-                          className={styles.remove}
+                          className={timelineStyles.blockDelete}
                           type="button"
                           aria-label={`Remove ${activity.name}`}
                           onPointerDown={(event) => event.stopPropagation()}
