@@ -328,6 +328,7 @@ export default async function ItineraryPage({
             itineraryId={itinerary.id}
             stops={stops}
             stopId={stopId}
+            plan={plan}
             places={mapPlaces}
           />
         </section>
