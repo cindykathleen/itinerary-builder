@@ -19,7 +19,7 @@ import {
   toMinutes,
   type TimelineDay,
 } from "@/lib/timeline";
-import { STAY_DRAG } from "@/lib/stay-placement";
+import { STAY_BLOCK, STAY_DRAG } from "@/lib/stay-placement";
 import { deleteActivity, scheduleActivity, unscheduleActivity, updateActivity } from "../actions";
 import { stayLaneStyle, useAccommodationStays } from "./AccommodationStays";
 import { closeDialogOnEscape } from "../dialog";
@@ -878,7 +878,7 @@ export default function ItineraryTimeline({
     const id = draggedIdRef.current;
 
     if (
-      hasDragType(event.dataTransfer, STAY_DRAG) ||
+      hasDragType(event.dataTransfer, STAY_BLOCK) ||
       !id ||
       !hasDragType(event.dataTransfer, "text/plain") ||
       !canPlace(id, date, minutesToTime(minutes))
@@ -1034,7 +1034,7 @@ export default function ItineraryTimeline({
                         const placement =
                           activity &&
                           hasDragType(event.dataTransfer, "text/plain") &&
-                          !hasDragType(event.dataTransfer, STAY_DRAG)
+                          !hasDragType(event.dataTransfer, STAY_BLOCK)
                             ? scheduledRange(
                                 activity,
                                 day.iso,
@@ -1079,7 +1079,7 @@ export default function ItineraryTimeline({
                 onDrop={
                   canDrop
                     ? (event) => {
-                        if (hasDragType(event.dataTransfer, STAY_DRAG)) {
+                        if (hasDragType(event.dataTransfer, STAY_BLOCK)) {
                           return;
                         }
 

@@ -10,7 +10,7 @@ import {
   shiftSectionSpan,
 } from "@/lib/section-placement";
 import { listDays } from "@/lib/timeline";
-import { STAY_DRAG } from "@/lib/stay-placement";
+import { STAY_BLOCK } from "@/lib/stay-placement";
 import { placeActivityInSection, unscheduleActivity, updateActivity } from "../actions";
 import { stayLaneStyle, useAccommodationStays } from "./AccommodationStays";
 import { closeDialogOnEscape } from "../dialog";
@@ -525,7 +525,7 @@ export default function ItinerarySections({
   }, [pendingCreate]);
 
   const allowDrop = (event: DragEvent<HTMLElement>) => {
-    if (!hasDragType(event.dataTransfer, "text/plain") || hasDragType(event.dataTransfer, STAY_DRAG)) {
+    if (!hasDragType(event.dataTransfer, "text/plain") || hasDragType(event.dataTransfer, STAY_BLOCK)) {
       return false;
     }
 
