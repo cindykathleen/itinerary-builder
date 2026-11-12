@@ -1,4 +1,6 @@
 .board {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -15,6 +17,7 @@
 
 .grid {
   display: grid;
+  flex: 1 1 auto;
   width: 100%;
   font-size: 16px;
 }
@@ -23,10 +26,8 @@
   position: sticky;
   top: 0;
   left: 0;
-  z-index: 5;
+  z-index: 16;
   background-color: var(--foreground);
-  border-bottom: 1px solid var(--surface);
-  border-right: 1px solid var(--surface);
 }
 
 .sectionName {
@@ -59,8 +60,17 @@
   border-left: none;
 }
 
+.lastRow {
+  border-bottom: none;
+}
+
 .cell:hover {
   background-color: color-mix(in srgb, var(--secondary) 45%, #ffffff);
+}
+
+.cell:has(.card:hover),
+.cell:focus-within {
+  z-index: 4;
 }
 
 .cellOver,
@@ -70,8 +80,26 @@
 
 .cell .card {
   width: 100%;
-  min-height: 40px;
+  flex: 1 1 auto;
+  min-height: min-content;
+  margin: 0;
   cursor: grab;
+}
+
+.cell .cardName {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.span {
+  z-index: 2;
+  min-height: 40px;
+  margin: 2px;
+  cursor: grab;
+}
+
+.span .cardName {
+  padding: 2px;
 }
 
 .cardDropBefore {

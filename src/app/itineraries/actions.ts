@@ -589,6 +589,8 @@ const placeActivityInSectionMutation = /* GraphQL */ `
     $date: String!
     $sectionId: ID!
     $position: Int!
+    $endDate: String
+    $endSectionId: ID
   ) {
     placeActivityInSection(
       id: $id
@@ -596,6 +598,8 @@ const placeActivityInSectionMutation = /* GraphQL */ `
       date: $date
       sectionId: $sectionId
       position: $position
+      endDate: $endDate
+      endSectionId: $endSectionId
     )
   }
 `;
@@ -606,6 +610,8 @@ export async function placeActivityInSection(input: {
   date: string;
   sectionId: string;
   position: number;
+  endDate?: string | null;
+  endSectionId?: string | null;
 }) {
   await executeGraphQL(placeActivityInSectionMutation, input);
   revalidatePath(`/itineraries/${input.itineraryId}`);

@@ -6,8 +6,9 @@ import pool from "@/lib/db";
 import { deleteCoverObject } from "@/lib/r2";
 import { getGooglePlace, GooglePlacesError, type GooglePlace } from "@/lib/google-places";
 import { reorderSidebarActivities } from "@/lib/sidebar-order";
+import { normalizeSectionSpan } from "@/lib/section-placement";
 import { sectionNames } from "@/lib/sections";
-import { clockTime, validScheduleRange } from "@/lib/timeline";
+import { clockTime, listDays, validScheduleRange } from "@/lib/timeline";
 import type { GraphQLContext } from "./context";
 
 type ItineraryRow = {
@@ -216,8 +217,30 @@ async function returnSectionActivitiesOutsideRange(
 
   await client.query(
     `UPDATE activities
+     SET section_end_date = $3::date
+     WHERE itinerary_id = $1
+       AND section_end_date IS NOT NULL
+       AND section_date >= $2::date
+       AND section_date <= $3::date
+       AND section_end_date > $3::date`,
+    [itineraryId, dateStart, dateEnd],
+  );
+  await client.query(
+    `UPDATE activities
+     SET section_end_id = NULL,
+         section_end_date = NULL
+     WHERE itinerary_id = $1
+       AND section_end_id IS NOT NULL
+       AND section_id = section_end_id
+       AND section_date = section_end_date`,
+    [itineraryId],
+  );
+  await client.query(
+    `UPDATE activities
      SET section_id = NULL,
          section_date = NULL,
+         section_end_id = NULL,
+         section_end_date = NULL,
          position = NULL,
          in_sidebar = true,
          updated_at = CURRENT_TIMESTAMP
@@ -536,6 +559,8 @@ export const schema = createSchema({
       endTime: String
       sectionId: ID
       sectionDate: String
+      sectionEndId: ID
+      sectionEndDate: String
       position: Int
       sidebarPosition: Int
       createdAt: String!
@@ -629,6 +654,8 @@ export const schema = createSchema({
         date: String!
         sectionId: ID!
         position: Int!
+        endDate: String
+        endSectionId: ID
       ): Boolean!
       reorderSidebarActivity(id: ID!, itineraryId: ID!, beforeId: ID): Boolean!
       deleteActivity(id: ID!): Boolean!
@@ -747,6 +774,8 @@ export const schema = createSchema({
           end_time: string | null;
           section_id: string | null;
           section_date: string | null;
+          section_end_id: string | null;
+          section_end_date: string | null;
           position: number | null;
           sidebar_position: number | null;
           created_at: string;
@@ -766,6 +795,8 @@ export const schema = createSchema({
                   to_char(activities.end_at AT TIME ZONE itineraries.timezone, 'HH24:MI') AS end_time,
                   activities.section_id,
                   activities.section_date::text AS section_date,
+                  activities.section_end_id,
+                  activities.section_end_date::text AS section_end_date,
                   activities.position,
                   activities.sidebar_position,
                   to_char(activities.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
@@ -795,6 +826,8 @@ export const schema = createSchema({
           endTime: clockTime(activity.start_date, activity.end_date, activity.end_time),
           sectionId: activity.section_id,
           sectionDate: activity.section_date,
+          sectionEndId: activity.section_end_id,
+          sectionEndDate: activity.section_end_date,
           position: activity.position === null ? null : Number(activity.position),
           sidebarPosition:
             activity.sidebar_position === null ? null : Number(activity.sidebar_position),
@@ -2448,6 +2481,8 @@ export const schema = createSchema({
               `UPDATE activities
                SET section_id = NULL,
                    section_date = NULL,
+                   section_end_id = NULL,
+                   section_end_date = NULL,
                    position = NULL,
                    start_at = NULL,
                    end_at = NULL,
@@ -2524,6 +2559,8 @@ export const schema = createSchema({
           date: string;
           sectionId: string;
           position: number;
+          endDate?: string | null;
+          endSectionId?: string | null;
         },
         context: GraphQLContext,
       ) => {
@@ -2590,12 +2627,72 @@ export const schema = createSchema({
             });
           }
 
+          const requestedEndSectionId = args.endSectionId?.trim() || null;
+          const requestedEndDate = args.endDate ? parseIsoDate(args.endDate) : null;
+
+          if (Boolean(requestedEndSectionId) !== Boolean(requestedEndDate)) {
+            throw new GraphQLError("Choose a section on this itinerary.", {
+              extensions: { code: "BAD_USER_INPUT" },
+            });
+          }
+
+          let placeSectionId = sectionId;
+          let placeDate = date;
+          let placeEndSectionId: string | null = null;
+          let placeEndDate: string | null = null;
+          let placePosition = args.position;
+
+          if (requestedEndSectionId && requestedEndDate) {
+            if (requestedEndDate < itinerary.date_start || requestedEndDate > itinerary.date_end) {
+              throw new GraphQLError("Choose a section on this itinerary.", {
+                extensions: { code: "BAD_USER_INPUT" },
+              });
+            }
+
+            const sectionRows = await client.query<{ id: string; position: number }>(
+              `SELECT id, position
+               FROM itinerary_sections
+               WHERE itinerary_id = $1
+               ORDER BY position`,
+              [args.itineraryId],
+            );
+            const span = normalizeSectionSpan(
+              sectionRows.rows,
+              listDays(itinerary.date_start, itinerary.date_end).map((day) => day.iso),
+              sectionId,
+              date,
+              requestedEndSectionId,
+              requestedEndDate,
+            );
+
+            if (!span) {
+              throw new GraphQLError("Choose a section on this itinerary.", {
+                extensions: { code: "BAD_USER_INPUT" },
+              });
+            }
+
+            if (span.sectionId !== sectionId || span.sectionDate !== date) {
+              placePosition = Number.MAX_SAFE_INTEGER;
+            }
+
+            placeSectionId = span.sectionId;
+            placeDate = span.sectionDate;
+            placeEndSectionId = span.endSectionId;
+            placeEndDate = span.endSectionDate;
+          }
+
           const activityResult = await client.query<{
             section_id: string | null;
             section_date: string | null;
+            section_end_id: string | null;
+            section_end_date: string | null;
             in_sidebar: boolean;
           }>(
-            `SELECT section_id, section_date::text AS section_date, in_sidebar
+            `SELECT section_id,
+                    section_date::text AS section_date,
+                    section_end_id,
+                    section_end_date::text AS section_end_date,
+                    in_sidebar
              FROM activities
              WHERE id = $1 AND itinerary_id = $2
              FOR UPDATE`,
@@ -2614,19 +2711,35 @@ export const schema = createSchema({
              FROM activities
              WHERE section_id = $1 AND section_date = $2
              ORDER BY position, id`,
-            [sectionId, date],
+            [placeSectionId, placeDate],
           );
           const currentIds = cell.rows.map((row) => row.id);
           const without = currentIds.filter((id) => id !== args.id);
-          const index = Math.min(args.position, without.length);
+          const index = Math.min(placePosition, without.length);
           const nextIds = [...without.slice(0, index), args.id, ...without.slice(index)];
-          const unchanged =
-            activity.section_id === sectionId &&
-            activity.section_date === date &&
+          const sameCell =
+            activity.section_id === placeSectionId &&
+            activity.section_date === placeDate &&
             currentIds.length === nextIds.length &&
             currentIds.every((id, itemIndex) => id === nextIds[itemIndex]);
+          const sameSpan =
+            (activity.section_end_id ?? null) === placeEndSectionId &&
+            (activity.section_end_date ?? null) === placeEndDate;
 
-          if (unchanged) {
+          if (sameCell && sameSpan) {
+            await client.query("COMMIT");
+            return true;
+          }
+
+          if (sameCell) {
+            await client.query(
+              `UPDATE activities
+               SET section_end_id = $2,
+                   section_end_date = $3,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = $1`,
+              [args.id, placeEndSectionId, placeEndDate],
+            );
             await client.query("COMMIT");
             return true;
           }
@@ -2635,6 +2748,8 @@ export const schema = createSchema({
             `UPDATE activities
              SET section_id = NULL,
                  section_date = NULL,
+                 section_end_id = NULL,
+                 section_end_date = NULL,
                  position = NULL
              WHERE id = $1`,
             [args.id],
@@ -2643,13 +2758,13 @@ export const schema = createSchema({
           if (
             activity.section_id &&
             activity.section_date &&
-            (activity.section_id !== sectionId || activity.section_date !== date)
+            (activity.section_id !== placeSectionId || activity.section_date !== placeDate)
           ) {
             await compactSectionPositions(client, activity.section_id, activity.section_date);
           }
 
-          if (activity.section_id === sectionId && activity.section_date === date) {
-            await compactSectionPositions(client, sectionId, date);
+          if (activity.section_id === placeSectionId && activity.section_date === placeDate) {
+            await compactSectionPositions(client, placeSectionId, placeDate);
           }
 
           await client.query(
@@ -2658,17 +2773,19 @@ export const schema = createSchema({
              WHERE section_id = $1
                AND section_date = $2
                AND position >= $3`,
-            [sectionId, date, index],
+            [placeSectionId, placeDate, index],
           );
           await client.query(
             `UPDATE activities
              SET section_id = $2,
                  section_date = $3,
-                 position = $4,
+                 section_end_id = $4,
+                 section_end_date = $5,
+                 position = $6,
                  start_at = NULL,
                  end_at = NULL,
                  sidebar_position = CASE
-                   WHEN $5::boolean OR in_sidebar = false OR stop_id IS NULL THEN sidebar_position
+                   WHEN $7::boolean OR in_sidebar = false OR stop_id IS NULL THEN sidebar_position
                    ELSE (
                      SELECT COALESCE(MAX(siblings.sidebar_position), -1) + 1
                      FROM activities AS siblings
@@ -2681,7 +2798,15 @@ export const schema = createSchema({
                  END,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $1`,
-            [args.id, sectionId, date, index, activity.section_id !== null],
+            [
+              args.id,
+              placeSectionId,
+              placeDate,
+              placeEndSectionId,
+              placeEndDate,
+              index,
+              activity.section_id !== null,
+            ],
           );
           await client.query("COMMIT");
           return true;

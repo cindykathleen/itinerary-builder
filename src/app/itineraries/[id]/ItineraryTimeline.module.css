@@ -135,6 +135,7 @@
   justify-content: center;
   min-width: 0;
   min-height: 0;
+  margin: 2px;
   padding: 0;
   overflow: hidden;
   border-radius: 8px;
@@ -170,13 +171,13 @@
 
 .noteMark {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 4px;
+  left: 4px;
   z-index: 1;
   display: flex;
   width: 16px;
   height: 16px;
-  opacity: 0.45;
+  opacity: 0.75;
   pointer-events: none;
 }
 
@@ -293,8 +294,8 @@
 .blockDelete:hover {
   position: absolute;
   z-index: 2;
-  top: 8px;
-  right: 8px;
+  top: 4px;
+  right: 4px;
   display: flex;
   flex-shrink: 0;
   align-items: center;
