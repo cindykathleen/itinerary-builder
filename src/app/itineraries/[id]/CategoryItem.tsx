@@ -41,6 +41,7 @@ export default function CategoryItem({
   categories,
   stops,
   readOnly = false,
+  stayDrag = false,
 }: {
   itineraryId: string;
   id: string;
@@ -59,6 +60,7 @@ export default function CategoryItem({
   categories: CategoryOption[];
   stops: StopOption[];
   readOnly?: boolean;
+  stayDrag?: boolean;
 }) {
   const menuRef = useRef<HTMLDetailsElement>(null);
   const dropdownRef = useRef<HTMLUListElement>(null);
@@ -271,6 +273,7 @@ export default function CategoryItem({
               googlePlaceName={activity.googlePlaceName}
               googlePlaceAddress={activity.googlePlaceAddress}
               scheduled={activity.scheduled}
+              stayDrag={stayDrag}
               dropPlacement={dropTarget?.id === activity.id ? dropTarget.placement : null}
               onDropPlacement={(placement) =>
                 setDropTarget(placement ? { id: activity.id, placement } : null)

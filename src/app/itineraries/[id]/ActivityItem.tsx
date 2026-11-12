@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { STAY_DRAG } from "@/lib/stay-placement";
 import {
   SIDEBAR_DRAG_OPEN,
   SIDEBAR_DRAG_SCHEDULED,
@@ -36,6 +37,7 @@ export default function ActivityItem({
   categoryId: activityCategoryId,
   stopId: activityStopId,
   scheduled,
+  stayDrag = false,
   dropPlacement = null,
   onDropPlacement,
   onReorder,
@@ -52,6 +54,7 @@ export default function ActivityItem({
   categoryId: string | null;
   stopId: string | null;
   scheduled: boolean;
+  stayDrag?: boolean;
   dropPlacement?: SidebarDropPlacement | null;
   onDropPlacement?: (placement: SidebarDropPlacement | null) => void;
   onReorder?: (draggedId: string, placement: SidebarDropPlacement) => void;
@@ -165,6 +168,11 @@ export default function ActivityItem({
 
           event.dataTransfer.setData("text/plain", id);
           event.dataTransfer.setData(dragType, id);
+
+          if (stayDrag) {
+            event.dataTransfer.setData(STAY_DRAG, id);
+          }
+
           event.dataTransfer.effectAllowed = "move";
         }}
         onDragEnd={() => onDropPlacement?.(null)}

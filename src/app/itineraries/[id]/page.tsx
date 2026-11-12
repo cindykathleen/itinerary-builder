@@ -72,6 +72,11 @@ const itineraryQuery = /* GraphQL */ `
         sectionDate
         sectionEndId
         sectionEndDate
+        stays {
+          id
+          startDate
+          endDate
+        }
         position
         sidebarPosition
         createdAt
@@ -139,6 +144,11 @@ type ItineraryQuery = {
       sectionDate: string | null;
       sectionEndId: string | null;
       sectionEndDate: string | null;
+      stays: {
+        id: string;
+        startDate: string;
+        endDate: string;
+      }[];
       position: number | null;
       sidebarPosition: number | null;
       createdAt: string;
@@ -320,6 +330,11 @@ export default async function ItineraryPage({
             sectionDate: activity.sectionDate?.slice(0, 10) ?? null,
             sectionEndId: activity.sectionEndId,
             sectionEndDate: activity.sectionEndDate?.slice(0, 10) ?? null,
+            stays: activity.stays.map((stay) => ({
+              id: stay.id,
+              startDate: stay.startDate.slice(0, 10),
+              endDate: stay.endDate.slice(0, 10),
+            })),
             position: activity.position,
           }))}
         />
@@ -354,6 +369,11 @@ export default async function ItineraryPage({
             startDate: activity.startDate,
             startTime: activity.startTime,
             endTime: activity.endTime,
+            stays: activity.stays.map((stay) => ({
+              id: stay.id,
+              startDate: stay.startDate.slice(0, 10),
+              endDate: stay.endDate.slice(0, 10),
+            })),
           }))}
         />
       ) : (

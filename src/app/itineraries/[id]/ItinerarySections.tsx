@@ -10,7 +10,9 @@ import {
   shiftSectionSpan,
 } from "@/lib/section-placement";
 import { listDays } from "@/lib/timeline";
+import { STAY_DRAG } from "@/lib/stay-placement";
 import { placeActivityInSection, unscheduleActivity, updateActivity } from "../actions";
+import { stayLaneStyle, useAccommodationStays } from "./AccommodationStays";
 import { closeDialogOnEscape } from "../dialog";
 import dialogStyles from "../dialog.module.css";
 import ActivityCreate, { type ActivitySlot } from "./ActivityCreate";
@@ -39,6 +41,7 @@ type SectionActivity = {
   sectionDate: string | null;
   sectionEndId: string | null;
   sectionEndDate: string | null;
+  stays: { id: string; startDate: string; endDate: string }[];
   position: number | null;
 };
 
@@ -247,6 +250,13 @@ export default function ItinerarySections({
   const [editToken, setEditToken] = useState(0);
   const nextOrderKey = activities.map(activityKey).join("|");
   const highlight = useActivityHighlight();
+  const stays = useAccommodationStays({
+    itineraryId,
+    days,
+    boardRef,
+    activities,
+    categories,
+  });
 
   if (nextOrderKey !== orderKey) {
     setOrderKey(nextOrderKey);
@@ -515,7 +525,7 @@ export default function ItinerarySections({
   }, [pendingCreate]);
 
   const allowDrop = (event: DragEvent<HTMLElement>) => {
-    if (!hasDragType(event.dataTransfer, "text/plain")) {
+    if (!hasDragType(event.dataTransfer, "text/plain") || hasDragType(event.dataTransfer, STAY_DRAG)) {
       return false;
     }
 
@@ -639,18 +649,26 @@ export default function ItinerarySections({
     <section ref={boardRef} className={styles.board} aria-label="Sections">
       <div
         className={styles.grid}
-        style={{
+        style={stayLaneStyle(stays.laneCount, {
           gridTemplateColumns: `120px repeat(${days.length}, minmax(175px, 1fr))`,
           gridTemplateRows: `auto repeat(${orderedSections.length}, minmax(88px, 1fr))`,
           minWidth: `calc(120px + ${days.length} * 175px)`,
-        }}
+        })}
       >
         <div className={styles.corner} />
         {days.map((day, column) => (
           <div
             key={day.iso}
-            className={[timelineStyles.day, column === 0 ? styles.firstColumn : ""].filter(Boolean).join(" ")}
+            className={[
+              timelineStyles.day,
+              column === 0 ? styles.firstColumn : "",
+              stays.overDates.includes(day.iso) ? timelineStyles.dayStayOver : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={{ gridColumn: column + 2, gridRow: 1 }}
+            data-stay-date={day.iso}
+            {...stays.dayHandlers(day.iso)}
           >
             <DayHeader
               itineraryId={itineraryId}
@@ -661,6 +679,7 @@ export default function ItinerarySections({
             <div className={timelineStyles.date}>{day.label}</div>
           </div>
         ))}
+        {stays.blocks}
         {orderedSections.map((section, row) => (
           <div key={section.id} style={{ display: "contents" }}>
             <div

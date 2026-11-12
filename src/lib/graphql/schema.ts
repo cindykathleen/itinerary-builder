@@ -257,6 +257,40 @@ async function returnSectionActivitiesOutsideRange(
   await assignReturnedSidebarPositions(client, itineraryId);
 }
 
+async function clampActivityStays(
+  client: PoolClient,
+  itineraryId: string,
+  dateStart: string,
+  dateEnd: string,
+) {
+  await client.query(
+    `DELETE FROM activity_stays
+     USING activities
+     WHERE activity_stays.activity_id = activities.id
+       AND activities.itinerary_id = $1
+       AND (activity_stays.end_date < $2::date OR activity_stays.start_date > $3::date)`,
+    [itineraryId, dateStart, dateEnd],
+  );
+  await client.query(
+    `UPDATE activity_stays
+     SET start_date = $2::date
+     FROM activities
+     WHERE activity_stays.activity_id = activities.id
+       AND activities.itinerary_id = $1
+       AND activity_stays.start_date < $2::date`,
+    [itineraryId, dateStart],
+  );
+  await client.query(
+    `UPDATE activity_stays
+     SET end_date = $3::date
+     FROM activities
+     WHERE activity_stays.activity_id = activities.id
+       AND activities.itinerary_id = $1
+       AND activity_stays.end_date > $3::date`,
+    [itineraryId, dateEnd],
+  );
+}
+
 async function replaceItinerarySections(
   client: PoolClient,
   itineraryId: string,
@@ -544,6 +578,12 @@ export const schema = createSchema({
       color: String!
     }
 
+    type ActivityStay {
+      id: ID!
+      startDate: String!
+      endDate: String!
+    }
+
     type Activity {
       id: ID!
       name: String!
@@ -561,6 +601,7 @@ export const schema = createSchema({
       sectionDate: String
       sectionEndId: ID
       sectionEndDate: String
+      stays: [ActivityStay!]!
       position: Int
       sidebarPosition: Int
       createdAt: String!
@@ -657,11 +698,36 @@ export const schema = createSchema({
         endDate: String
         endSectionId: ID
       ): Boolean!
+      saveActivityStay(
+        id: ID!
+        itineraryId: ID!
+        stayId: ID
+        startDate: String!
+        endDate: String!
+      ): ID!
+      deleteActivityStay(id: ID!, itineraryId: ID!, stayId: ID!): Boolean!
       reorderSidebarActivity(id: ID!, itineraryId: ID!, beforeId: ID): Boolean!
       deleteActivity(id: ID!): Boolean!
     }
   `,
   resolvers: {
+    Activity: {
+      stays: async (parent: { id: string; stays?: { id: string; startDate: string; endDate: string }[] }) => {
+        if (Array.isArray(parent.stays)) {
+          return parent.stays;
+        }
+
+        const result = await pool.query<{ id: string; startDate: string; endDate: string }>(
+          `SELECT id, start_date::text AS "startDate", end_date::text AS "endDate"
+           FROM activity_stays
+           WHERE activity_id = $1
+           ORDER BY start_date, id`,
+          [parent.id],
+        );
+
+        return result.rows;
+      },
+    },
     Itinerary: {
       daySettings: async (parent: { id: string }) => {
         const result = await pool.query<{ date: string; heading: string | null }>(
@@ -776,6 +842,7 @@ export const schema = createSchema({
           section_date: string | null;
           section_end_id: string | null;
           section_end_date: string | null;
+          stays: { id: string; startDate: string; endDate: string }[] | null;
           position: number | null;
           sidebar_position: number | null;
           created_at: string;
@@ -797,6 +864,18 @@ export const schema = createSchema({
                   activities.section_date::text AS section_date,
                   activities.section_end_id,
                   activities.section_end_date::text AS section_end_date,
+                  COALESCE((
+                    SELECT json_agg(
+                      json_build_object(
+                        'id', activity_stays.id,
+                        'startDate', activity_stays.start_date::text,
+                        'endDate', activity_stays.end_date::text
+                      )
+                      ORDER BY activity_stays.start_date, activity_stays.id
+                    )
+                    FROM activity_stays
+                    WHERE activity_stays.activity_id = activities.id
+                  ), '[]'::json) AS stays,
                   activities.position,
                   activities.sidebar_position,
                   to_char(activities.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
@@ -828,6 +907,7 @@ export const schema = createSchema({
           sectionDate: activity.section_date,
           sectionEndId: activity.section_end_id,
           sectionEndDate: activity.section_end_date,
+          stays: Array.isArray(activity.stays) ? activity.stays : [],
           position: activity.position === null ? null : Number(activity.position),
           sidebarPosition:
             activity.sidebar_position === null ? null : Number(activity.sidebar_position),
@@ -1377,6 +1457,7 @@ export const schema = createSchema({
             [args.id, dateStart, dateEnd],
           );
           await returnSectionActivitiesOutsideRange(client, args.id, dateStart, dateEnd);
+          await clampActivityStays(client, args.id, dateStart, dateEnd);
           await client.query("COMMIT");
 
           return toItinerary(result.rows[0]);
@@ -2546,6 +2627,171 @@ export const schema = createSchema({
         if (!result.rows[0]) {
           throw new GraphQLError("Activity not found.", {
             extensions: { code: "NOT_FOUND" },
+          });
+        }
+
+        return true;
+      },
+      saveActivityStay: async (
+        _parent,
+        args: { id: string; itineraryId: string; stayId?: string | null; startDate: string; endDate: string },
+        context: GraphQLContext,
+      ) => {
+        if (!context.userId) {
+          throw new GraphQLError("You must be signed in to edit activities.", {
+            extensions: { code: "UNAUTHENTICATED" },
+          });
+        }
+
+        const startDate = parseIsoDate(args.startDate);
+        const endDate = parseIsoDate(args.endDate);
+        const stayId = args.stayId?.trim() || null;
+
+        if (!startDate || !endDate || endDate < startDate) {
+          throw new GraphQLError("Choose a night on this itinerary.", {
+            extensions: { code: "BAD_USER_INPUT" },
+          });
+        }
+
+        const client = await pool.connect();
+
+        try {
+          await client.query("BEGIN");
+          const activity = await client.query(
+            `SELECT activities.id
+             FROM activities
+             JOIN itineraries ON itineraries.id = activities.itinerary_id
+             JOIN categories ON categories.id = activities.category_id
+             WHERE activities.id = $1
+               AND activities.itinerary_id = $2
+               AND itineraries.owner_id = $3
+               AND categories.logistics = true
+               AND lower(categories.name) = 'accommodations'
+               AND itineraries.date_start <= $4::date
+               AND itineraries.date_end >= $5::date
+             FOR UPDATE OF activities`,
+            [args.id, args.itineraryId, context.userId, startDate, endDate],
+          );
+
+          if (!activity.rows[0]) {
+            throw new GraphQLError("Choose a night on this itinerary.", {
+              extensions: { code: "BAD_USER_INPUT" },
+            });
+          }
+
+          let savedId = stayId;
+
+          if (stayId) {
+            const updated = await client.query(
+              `UPDATE activity_stays
+               SET start_date = $3::date,
+                   end_date = $4::date
+               WHERE id = $1
+                 AND activity_id = $2
+               RETURNING id`,
+              [stayId, args.id, startDate, endDate],
+            );
+
+            if (!updated.rows[0]) {
+              throw new GraphQLError("Choose a night on this itinerary.", {
+                extensions: { code: "BAD_USER_INPUT" },
+              });
+            }
+
+            savedId = updated.rows[0].id as string;
+          } else {
+            const inserted = await client.query<{ id: string }>(
+              `INSERT INTO activity_stays (activity_id, start_date, end_date)
+               VALUES ($1, $2::date, $3::date)
+               RETURNING id`,
+              [args.id, startDate, endDate],
+            );
+            savedId = inserted.rows[0].id;
+          }
+
+          for (let pass = 0; pass < 20; pass += 1) {
+            const overlapping = await client.query<{
+              id: string;
+              start_date: string;
+              end_date: string;
+              current_start: string;
+              current_end: string;
+            }>(
+              `SELECT other.id,
+                      other.start_date::text AS start_date,
+                      other.end_date::text AS end_date,
+                      current.start_date::text AS current_start,
+                      current.end_date::text AS current_end
+               FROM activity_stays AS current
+               JOIN activity_stays AS other
+                 ON other.activity_id = current.activity_id
+                AND other.id <> current.id
+                AND other.start_date <= current.end_date
+                AND other.end_date >= current.start_date
+               WHERE current.id = $1`,
+              [savedId],
+            );
+
+            if (overlapping.rows.length === 0) {
+              break;
+            }
+
+            const start = [overlapping.rows[0].current_start, ...overlapping.rows.map((row) => row.start_date)]
+              .sort()
+              .at(0);
+            const end = [overlapping.rows[0].current_end, ...overlapping.rows.map((row) => row.end_date)]
+              .sort()
+              .at(-1);
+            await client.query(
+              `UPDATE activity_stays
+               SET start_date = $2::date,
+                   end_date = $3::date
+               WHERE id = $1`,
+              [savedId, start, end],
+            );
+            await client.query(`DELETE FROM activity_stays WHERE id = ANY($1::uuid[])`, [
+              overlapping.rows.map((row) => row.id),
+            ]);
+          }
+
+          await client.query("COMMIT");
+          return savedId;
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        } finally {
+          client.release();
+        }
+      },
+      deleteActivityStay: async (
+        _parent,
+        args: { id: string; itineraryId: string; stayId: string },
+        context: GraphQLContext,
+      ) => {
+        if (!context.userId) {
+          throw new GraphQLError("You must be signed in to edit activities.", {
+            extensions: { code: "UNAUTHENTICATED" },
+          });
+        }
+
+        const result = await pool.query(
+          `DELETE FROM activity_stays
+           WHERE id = $1
+             AND activity_id = $2
+             AND activity_id IN (
+               SELECT activities.id
+               FROM activities
+               JOIN itineraries ON itineraries.id = activities.itinerary_id
+               WHERE activities.itinerary_id = $3
+                 AND itineraries.owner_id = $4
+             )
+           RETURNING id`,
+          [args.stayId, args.id, args.itineraryId, context.userId],
+        );
+
+        if (!result.rows[0]) {
+          throw new GraphQLError("Choose a night on this itinerary.", {
+            extensions: { code: "BAD_USER_INPUT" },
           });
         }
 

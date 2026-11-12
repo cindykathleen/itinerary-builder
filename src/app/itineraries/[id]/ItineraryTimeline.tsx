@@ -19,7 +19,9 @@ import {
   toMinutes,
   type TimelineDay,
 } from "@/lib/timeline";
+import { STAY_DRAG } from "@/lib/stay-placement";
 import { deleteActivity, scheduleActivity, unscheduleActivity, updateActivity } from "../actions";
+import { stayLaneStyle, useAccommodationStays } from "./AccommodationStays";
 import { closeDialogOnEscape } from "../dialog";
 import dialogStyles from "../dialog.module.css";
 import ActivityEditDialog, { type EditableActivity } from "./ActivityEditDialog";
@@ -46,6 +48,7 @@ type TimelineActivity = {
   startDate: string | null;
   startTime: string | null;
   endTime: string | null;
+  stays: { id: string; startDate: string; endDate: string }[];
 };
 
 function hasDragType(dataTransfer: DataTransfer, type: string) {
@@ -161,6 +164,13 @@ export default function ItineraryTimeline({
   const [pendingCreate, setPendingCreate] = useState<ActivitySlot | null>(null);
   const [draft, setDraft] = useState<{ date: string; startIndex: number; endIndex: number } | null>(null);
   const highlight = useActivityHighlight();
+  const stays = useAccommodationStays({
+    itineraryId,
+    days,
+    boardRef: timelineRef,
+    activities,
+    categories,
+  });
   const hoveredId = highlight?.hoveredId ?? null;
   const hoveredPlaceId = highlight?.hoveredPlaceId ?? null;
   const axisKey = overKeys[0] ?? (dragging ? null : pointerKey);
@@ -867,7 +877,12 @@ export default function ItineraryTimeline({
   const allowDrop = (event: DragEvent<HTMLDivElement>, date: string, minutes: number) => {
     const id = draggedIdRef.current;
 
-    if (!id || !hasDragType(event.dataTransfer, "text/plain") || !canPlace(id, date, minutesToTime(minutes))) {
+    if (
+      hasDragType(event.dataTransfer, STAY_DRAG) ||
+      !id ||
+      !hasDragType(event.dataTransfer, "text/plain") ||
+      !canPlace(id, date, minutesToTime(minutes))
+    ) {
       event.dataTransfer.dropEffect = "none";
       return;
     }
@@ -934,7 +949,7 @@ export default function ItineraryTimeline({
         .join(" ")}
       aria-label="Timeline"
       onDragEnter={(event) => {
-        if (hasDragType(event.dataTransfer, "text/plain")) {
+        if (hasDragType(event.dataTransfer, "text/plain") && !hasDragType(event.dataTransfer, STAY_DRAG)) {
           timelineRef.current?.classList.add(styles.dragging);
           setDragging(true);
         }
@@ -942,11 +957,11 @@ export default function ItineraryTimeline({
     >
       <div
         className={styles.grid}
-        style={{
+        style={stayLaneStyle(stays.laneCount, {
           gridTemplateColumns: `96px repeat(${days.length}, minmax(175px, 1fr))`,
           gridTemplateRows: `auto repeat(${slots.length}, 40px)`,
           minWidth: `calc(96px + ${days.length} * 175px)`,
-        }}
+        })}
       >
         <div className={styles.corner}>
           <span className={styles.srOnly}>Time</span>
@@ -954,8 +969,16 @@ export default function ItineraryTimeline({
         {days.map((day, column) => (
           <div
             key={day.iso}
-            className={[styles.day, axisDate === day.iso ? styles.axis : ""].filter(Boolean).join(" ")}
+            className={[
+              styles.day,
+              axisDate === day.iso ? styles.axis : "",
+              stays.overDates.includes(day.iso) ? styles.dayStayOver : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={{ gridColumn: column + 2, gridRow: 1 }}
+            data-stay-date={day.iso}
+            {...stays.dayHandlers(day.iso)}
           >
             <DayHeader
               itineraryId={itineraryId}
@@ -966,6 +989,7 @@ export default function ItineraryTimeline({
             <div className={styles.date}>{day.label}</div>
           </div>
         ))}
+        {stays.blocks}
         {slots.map((minutes, row) => (
           <div
             key={minutes}
@@ -1008,7 +1032,9 @@ export default function ItineraryTimeline({
                         const id = draggedIdRef.current;
                         const activity = id ? items.find((item) => item.id === id) : undefined;
                         const placement =
-                          activity && hasDragType(event.dataTransfer, "text/plain")
+                          activity &&
+                          hasDragType(event.dataTransfer, "text/plain") &&
+                          !hasDragType(event.dataTransfer, STAY_DRAG)
                             ? scheduledRange(
                                 activity,
                                 day.iso,
@@ -1053,6 +1079,10 @@ export default function ItineraryTimeline({
                 onDrop={
                   canDrop
                     ? (event) => {
+                        if (hasDragType(event.dataTransfer, STAY_DRAG)) {
+                          return;
+                        }
+
                         event.preventDefault();
                         setOverKeys([]);
                         const id = event.dataTransfer.getData("text/plain");

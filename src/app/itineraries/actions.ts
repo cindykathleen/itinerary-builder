@@ -604,6 +604,47 @@ const placeActivityInSectionMutation = /* GraphQL */ `
   }
 `;
 
+const saveActivityStayMutation = /* GraphQL */ `
+  mutation SaveActivityStay(
+    $id: ID!
+    $itineraryId: ID!
+    $stayId: ID
+    $startDate: String!
+    $endDate: String!
+  ) {
+    saveActivityStay(
+      id: $id
+      itineraryId: $itineraryId
+      stayId: $stayId
+      startDate: $startDate
+      endDate: $endDate
+    )
+  }
+`;
+
+const deleteActivityStayMutation = /* GraphQL */ `
+  mutation DeleteActivityStay($id: ID!, $itineraryId: ID!, $stayId: ID!) {
+    deleteActivityStay(id: $id, itineraryId: $itineraryId, stayId: $stayId)
+  }
+`;
+
+export async function saveActivityStay(input: {
+  itineraryId: string;
+  id: string;
+  stayId: string | null;
+  startDate: string;
+  endDate: string;
+}) {
+  const result = await executeGraphQL<{ saveActivityStay: string }>(saveActivityStayMutation, input);
+  revalidatePath(`/itineraries/${input.itineraryId}`);
+  return result.saveActivityStay;
+}
+
+export async function deleteActivityStay(input: { itineraryId: string; id: string; stayId: string }) {
+  await executeGraphQL(deleteActivityStayMutation, input);
+  revalidatePath(`/itineraries/${input.itineraryId}`);
+}
+
 export async function placeActivityInSection(input: {
   itineraryId: string;
   id: string;

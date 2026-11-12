@@ -186,12 +186,14 @@ function CategoryList({
   allCategories,
   stops,
   activities,
+  stayDrag = false,
 }: {
   itineraryId: string;
   categories: CategoryOption[];
   allCategories: CategoryOption[];
   stops: StopOption[];
   activities: SidebarActivity[];
+  stayDrag?: boolean;
 }) {
   const categoryIds = new Set(categories.map((category) => category.id));
   const uncategorized = listedActivities(
@@ -215,6 +217,7 @@ function CategoryList({
           color={category.color}
           categories={allCategories}
           stops={stops}
+          stayDrag={stayDrag && category.name.trim().toLowerCase() === "accommodations"}
           activities={listedActivities(
             activities.filter((activity) => activity.categoryId === category.id),
           )}
@@ -309,6 +312,7 @@ export default function ActivitySidebar({
         allCategories={categories}
         stops={stops}
         activities={logisticsActivities}
+        stayDrag
       />
     </section>
     <section className={`${styles.side} ${styles.activities}`} aria-label="Activities">
