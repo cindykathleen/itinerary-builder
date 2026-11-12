@@ -912,7 +912,7 @@ export default function ItineraryTimeline({
 
     try {
       if (activity.inSidebar) {
-        await unscheduleActivity({ itineraryId, id: activity.id });
+        await unscheduleActivity({ itineraryId, id: activity.id, plan: "timeline" });
         return;
       }
 

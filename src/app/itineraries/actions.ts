@@ -86,7 +86,8 @@ const createItineraryMutation = /* GraphQL */ `
 const saveItineraryScheduleMutation = /* GraphQL */ `
   mutation SaveItinerarySchedule(
     $id: ID!
-    $planningMode: PlanningMode!
+    $timelineEnabled: Boolean!
+    $sectionsEnabled: Boolean!
     $dayStart: String
     $dayEnd: String
     $timeInterval: Int
@@ -95,7 +96,8 @@ const saveItineraryScheduleMutation = /* GraphQL */ `
   ) {
     saveItinerarySchedule(
       id: $id
-      planningMode: $planningMode
+      timelineEnabled: $timelineEnabled
+      sectionsEnabled: $sectionsEnabled
       dayStart: $dayStart
       dayEnd: $dayEnd
       timeInterval: $timeInterval
@@ -104,14 +106,16 @@ const saveItineraryScheduleMutation = /* GraphQL */ `
     ) {
       id
       scheduleConfigured
-      planningMode
+      timelineEnabled
+      sectionsEnabled
     }
   }
 `;
 
 export async function saveItinerarySchedule(formData: FormData) {
   const id = String(formData.get("id") ?? "");
-  const planningMode = formData.get("planningMode") === "sections" ? "sections" : "timeline";
+  const timelineEnabled = formData.get("timelineEnabled") === "true";
+  const sectionsEnabled = formData.get("sectionsEnabled") === "true";
   const dayStart = String(formData.get("dayStart") ?? "");
   const dayEnd = String(formData.get("dayEnd") ?? "");
   const timeInterval = Number(formData.get("timeInterval"));
@@ -123,12 +127,13 @@ export async function saveItinerarySchedule(formData: FormData) {
 
   await executeGraphQL(saveItineraryScheduleMutation, {
     id,
-    planningMode,
-    dayStart: planningMode === "timeline" ? dayStart : null,
-    dayEnd: planningMode === "timeline" ? dayEnd : null,
-    timeInterval: planningMode === "timeline" ? timeInterval : null,
+    timelineEnabled,
+    sectionsEnabled,
+    dayStart: timelineEnabled ? dayStart : null,
+    dayEnd: timelineEnabled ? dayEnd : null,
+    timeInterval: timelineEnabled ? timeInterval : null,
     places,
-    sections: planningMode === "sections" ? sections : [],
+    sections: sectionsEnabled ? sections : [],
   });
   revalidatePath(`/itineraries/${id}`);
 }
@@ -158,6 +163,8 @@ const updateItineraryMutation = /* GraphQL */ `
     $name: String!
     $dateStart: String!
     $dateEnd: String!
+    $timelineEnabled: Boolean!
+    $sectionsEnabled: Boolean!
     $dayStart: String
     $dayEnd: String
     $timeInterval: Int
@@ -168,6 +175,8 @@ const updateItineraryMutation = /* GraphQL */ `
       name: $name
       dateStart: $dateStart
       dateEnd: $dateEnd
+      timelineEnabled: $timelineEnabled
+      sectionsEnabled: $sectionsEnabled
       dayStart: $dayStart
       dayEnd: $dayEnd
       timeInterval: $timeInterval
@@ -184,7 +193,8 @@ export async function updateItinerary(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const dateStart = String(formData.get("dateStart") ?? "");
   const dateEnd = String(formData.get("dateEnd") ?? "");
-  const planningMode = formData.get("planningMode") === "sections" ? "sections" : "timeline";
+  const timelineEnabled = formData.get("timelineEnabled") === "true";
+  const sectionsEnabled = formData.get("sectionsEnabled") === "true";
   const dayStart = String(formData.get("dayStart") ?? "");
   const dayEnd = String(formData.get("dayEnd") ?? "");
   const timeInterval = Number(formData.get("timeInterval"));
@@ -196,16 +206,17 @@ export async function updateItinerary(formData: FormData) {
     name,
     dateStart,
     dateEnd,
-    dayStart: planningMode === "timeline" ? dayStart : null,
-    dayEnd: planningMode === "timeline" ? dayEnd : null,
-    timeInterval: planningMode === "timeline" ? timeInterval : null,
-    sections:
-      planningMode === "sections"
-        ? sectionNames.map((sectionName, index) => ({
-            id: sectionIds[index] || null,
-            name: sectionName,
-          }))
-        : null,
+    timelineEnabled,
+    sectionsEnabled,
+    dayStart: timelineEnabled ? dayStart : null,
+    dayEnd: timelineEnabled ? dayEnd : null,
+    timeInterval: timelineEnabled ? timeInterval : null,
+    sections: sectionsEnabled
+      ? sectionNames.map((sectionName, index) => ({
+          id: sectionIds[index] || null,
+          name: sectionName,
+        }))
+      : null,
   });
   revalidatePath("/itineraries");
   revalidatePath(`/itineraries/${id}`);
@@ -389,8 +400,13 @@ export async function deleteStop(formData: FormData) {
 }
 
 const reorderSidebarActivityMutation = /* GraphQL */ `
-  mutation ReorderSidebarActivity($id: ID!, $itineraryId: ID!, $beforeId: ID) {
-    reorderSidebarActivity(id: $id, itineraryId: $itineraryId, beforeId: $beforeId)
+  mutation ReorderSidebarActivity(
+    $id: ID!
+    $itineraryId: ID!
+    $beforeId: ID
+    $plan: PlanningStyle!
+  ) {
+    reorderSidebarActivity(id: $id, itineraryId: $itineraryId, beforeId: $beforeId, plan: $plan)
   }
 `;
 
@@ -398,6 +414,7 @@ export async function reorderSidebarActivity(input: {
   itineraryId: string;
   id: string;
   beforeId: string | null;
+  plan: "timeline" | "sections";
 }) {
   await executeGraphQL(reorderSidebarActivityMutation, input);
   revalidatePath(`/itineraries/${input.itineraryId}`);
@@ -572,12 +589,16 @@ export async function scheduleActivity(input: {
 }
 
 const unscheduleActivityMutation = /* GraphQL */ `
-  mutation UnscheduleActivity($id: ID!, $itineraryId: ID!) {
-    unscheduleActivity(id: $id, itineraryId: $itineraryId)
+  mutation UnscheduleActivity($id: ID!, $itineraryId: ID!, $plan: PlanningStyle!) {
+    unscheduleActivity(id: $id, itineraryId: $itineraryId, plan: $plan)
   }
 `;
 
-export async function unscheduleActivity(input: { itineraryId: string; id: string }) {
+export async function unscheduleActivity(input: {
+  itineraryId: string;
+  id: string;
+  plan: "timeline" | "sections";
+}) {
   await executeGraphQL(unscheduleActivityMutation, input);
   revalidatePath(`/itineraries/${input.itineraryId}`);
 }

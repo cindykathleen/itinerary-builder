@@ -42,6 +42,7 @@ export default function CategoryItem({
   stops,
   readOnly = false,
   stayDrag = false,
+  plan,
 }: {
   itineraryId: string;
   id: string;
@@ -61,6 +62,7 @@ export default function CategoryItem({
   stops: StopOption[];
   readOnly?: boolean;
   stayDrag?: boolean;
+  plan: "timeline" | "sections";
 }) {
   const menuRef = useRef<HTMLDetailsElement>(null);
   const dropdownRef = useRef<HTMLUListElement>(null);
@@ -202,6 +204,7 @@ export default function CategoryItem({
         itineraryId,
         id: draggedId,
         beforeId: sidebarBeforeId(next, draggedId),
+        plan,
       });
     } catch {
       setItems(previous);

@@ -639,7 +639,7 @@ export default function ItinerarySections({
     );
 
     try {
-      await unscheduleActivity({ itineraryId, id: activity.id });
+      await unscheduleActivity({ itineraryId, id: activity.id, plan: "sections" });
     } catch {
       setItems(previous);
     }

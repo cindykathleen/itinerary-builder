@@ -110,6 +110,45 @@
   margin: 0;
 }
 
+.styleSwitch {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 8px;
+  background-color: var(--background);
+}
+
+.styleSwitch button {
+  flex: 1;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--text-primary);
+}
+
+.styleSwitch button:hover,
+.styleSwitch button:focus-visible {
+  border-color: transparent;
+  color: var(--primary);
+}
+
+.styleSwitch button[aria-pressed="true"],
+.styleSwitch button[aria-pressed="true"]:hover,
+.styleSwitch button[aria-pressed="true"]:focus-visible {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: #ffffff;
+}
+
+.stylePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stylePanel[hidden] {
+  display: none;
+}
+
 .dialog :is(input[type="text"], input[type="date"], input[type="time"], textarea, select) {
   width: 100%;
   padding: 8px 16px;

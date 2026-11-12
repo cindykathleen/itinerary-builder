@@ -31,7 +31,9 @@ export async function createSectionsItinerary(page: Page, name: string) {
   const schedule = page.getByRole("dialog", { name: "Settings" });
   await expect(schedule).toBeVisible();
   await schedule.getByLabel("Places").fill("Taipei,Kyoto,");
-  await schedule.getByRole("radio", { name: "Sections" }).check();
+  await schedule.getByRole("checkbox", { name: "Include timeline" }).uncheck();
+  await schedule.getByRole("button", { name: "Sections" }).click();
+  await schedule.getByRole("checkbox", { name: "Include sections" }).check();
   await schedule.getByRole("textbox", { name: "Section 1", exact: true }).fill("Morning");
   await schedule.getByRole("button", { name: "Save" }).click();
   await expect(schedule).toBeHidden();

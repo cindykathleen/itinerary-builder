@@ -23,7 +23,8 @@ type ItineraryRow = {
   status: "active" | "archived" | "trashed";
   photo_url: string | null;
   schedule_configured: boolean;
-  planning_mode: "timeline" | "sections";
+  timeline_enabled: boolean;
+  sections_enabled: boolean;
 };
 
 function toItinerary(row: ItineraryRow) {
@@ -39,7 +40,8 @@ function toItinerary(row: ItineraryRow) {
     status: row.status,
     photoUrl: row.photo_url,
     scheduleConfigured: row.schedule_configured,
-    planningMode: row.planning_mode,
+    timelineEnabled: row.timeline_enabled,
+    sectionsEnabled: row.sections_enabled,
   };
 }
 
@@ -55,7 +57,8 @@ const itineraryColumns = `
   status,
   photo_url,
   schedule_configured,
-  planning_mode
+  timeline_enabled,
+  sections_enabled
 `;
 
 const TRASH_RETENTION = "14 days";
@@ -173,8 +176,6 @@ async function assignReturnedSidebarPositions(client: PoolClient, itineraryId: s
        WHERE itinerary_id = $1
          AND in_sidebar = true
          AND sidebar_position IS NULL
-         AND section_id IS NULL
-         AND start_at IS NULL
      ),
      bases AS (
        SELECT category_id,
@@ -183,8 +184,6 @@ async function assignReturnedSidebarPositions(client: PoolClient, itineraryId: s
        WHERE itinerary_id = $1
          AND in_sidebar = true
          AND sidebar_position IS NOT NULL
-         AND section_id IS NULL
-         AND start_at IS NULL
        GROUP BY category_id
      )
      UPDATE activities
@@ -282,11 +281,11 @@ async function clampActivityStays(
   );
   await client.query(
     `UPDATE activity_stays
-     SET end_date = $3::date
+     SET end_date = $2::date
      FROM activities
      WHERE activity_stays.activity_id = activities.id
        AND activities.itinerary_id = $1
-       AND activity_stays.end_date > $3::date`,
+       AND activity_stays.end_date > $2::date`,
     [itineraryId, dateEnd],
   );
 }
@@ -513,7 +512,7 @@ export const schema = createSchema({
       trashed
     }
 
-    enum PlanningMode {
+    enum PlanningStyle {
       timeline
       sections
     }
@@ -530,7 +529,8 @@ export const schema = createSchema({
       status: ItineraryStatus!
       photoUrl: String
       scheduleConfigured: Boolean!
-      planningMode: PlanningMode!
+      timelineEnabled: Boolean!
+      sectionsEnabled: Boolean!
       daySettings: [ItineraryDay!]!
       categories: [Category!]!
       stops: [Stop!]!
@@ -622,7 +622,8 @@ export const schema = createSchema({
       renameItinerary(id: ID!, name: String!): Itinerary!
       saveItinerarySchedule(
         id: ID!
-        planningMode: PlanningMode!
+        timelineEnabled: Boolean!
+        sectionsEnabled: Boolean!
         dayStart: String
         dayEnd: String
         timeInterval: Int
@@ -635,6 +636,8 @@ export const schema = createSchema({
         name: String!
         dateStart: String!
         dateEnd: String!
+        timelineEnabled: Boolean!
+        sectionsEnabled: Boolean!
         dayStart: String
         dayEnd: String
         timeInterval: Int
@@ -688,7 +691,7 @@ export const schema = createSchema({
         startTime: String!
         endTime: String!
       ): Boolean!
-      unscheduleActivity(id: ID!, itineraryId: ID!): Boolean!
+      unscheduleActivity(id: ID!, itineraryId: ID!, plan: PlanningStyle!): Boolean!
       placeActivityInSection(
         id: ID!
         itineraryId: ID!
@@ -706,7 +709,12 @@ export const schema = createSchema({
         endDate: String!
       ): ID!
       deleteActivityStay(id: ID!, itineraryId: ID!, stayId: ID!): Boolean!
-      reorderSidebarActivity(id: ID!, itineraryId: ID!, beforeId: ID): Boolean!
+      reorderSidebarActivity(
+        id: ID!
+        itineraryId: ID!
+        beforeId: ID
+        plan: PlanningStyle!
+      ): Boolean!
       deleteActivity(id: ID!): Boolean!
     }
   `,
@@ -1127,7 +1135,8 @@ export const schema = createSchema({
         _parent,
         args: {
           id: string;
-          planningMode: "timeline" | "sections";
+          timelineEnabled: boolean;
+          sectionsEnabled: boolean;
           dayStart?: string | null;
           dayEnd?: string | null;
           timeInterval?: number | null;
@@ -1142,7 +1151,8 @@ export const schema = createSchema({
           });
         }
 
-        const planningMode = args.planningMode;
+        const timelineEnabled = args.timelineEnabled;
+        const sectionsEnabled = args.sectionsEnabled;
         const places = placeNames(args.places);
         let dayStart: string | null = null;
         let dayEnd: string | null = null;
@@ -1155,7 +1165,13 @@ export const schema = createSchema({
           });
         }
 
-        if (planningMode === "timeline") {
+        if (!timelineEnabled && !sectionsEnabled) {
+          throw new GraphQLError("Choose at least one planning style.", {
+            extensions: { code: "BAD_USER_INPUT" },
+          });
+        }
+
+        if (timelineEnabled) {
           dayStart = args.dayStart ? parseTime(args.dayStart) : null;
           dayEnd = args.dayEnd ? parseTime(args.dayEnd) : null;
           timeInterval = args.timeInterval ?? null;
@@ -1177,7 +1193,9 @@ export const schema = createSchema({
               extensions: { code: "BAD_USER_INPUT" },
             });
           }
-        } else {
+        }
+
+        if (sectionsEnabled) {
           try {
             sections = sectionNames(args.sections ?? []);
           } catch (error) {
@@ -1213,25 +1231,17 @@ export const schema = createSchema({
           }
 
           const result = await client.query<ItineraryRow>(
-            planningMode === "timeline"
-              ? `UPDATE itineraries
-                 SET day_start = $1::time,
-                     day_end = $2::time,
-                     time_interval = $3,
-                     planning_mode = 'timeline',
-                     schedule_configured = true,
-                     updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $4 AND owner_id = $5
-                 RETURNING ${itineraryColumns}`
-              : `UPDATE itineraries
-                 SET planning_mode = 'sections',
-                     schedule_configured = true,
-                     updated_at = CURRENT_TIMESTAMP
-                 WHERE id = $1 AND owner_id = $2
-                 RETURNING ${itineraryColumns}`,
-            planningMode === "timeline"
-              ? [dayStart, dayEnd, timeInterval, args.id, context.userId]
-              : [args.id, context.userId],
+            `UPDATE itineraries
+             SET timeline_enabled = $1,
+                 sections_enabled = $2,
+                 day_start = COALESCE($3::time, day_start),
+                 day_end = COALESCE($4::time, day_end),
+                 time_interval = COALESCE($5, time_interval),
+                 schedule_configured = true,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $6 AND owner_id = $7
+             RETURNING ${itineraryColumns}`,
+            [timelineEnabled, sectionsEnabled, dayStart, dayEnd, timeInterval, args.id, context.userId],
           );
           const itinerary = result.rows[0];
 
@@ -1352,6 +1362,8 @@ export const schema = createSchema({
           name: string;
           dateStart: string;
           dateEnd: string;
+          timelineEnabled: boolean;
+          sectionsEnabled: boolean;
           dayStart?: string | null;
           dayEnd?: string | null;
           timeInterval?: number | null;
@@ -1391,18 +1403,23 @@ export const schema = createSchema({
 
         try {
           await client.query("BEGIN");
-          const existing = await client.query<{ planning_mode: "timeline" | "sections" }>(
-            `SELECT planning_mode
+          const existing = await client.query(
+            `SELECT id
              FROM itineraries
              WHERE id = $1 AND owner_id = $2
              FOR UPDATE`,
             [args.id, context.userId],
           );
-          const current = existing.rows[0];
 
-          if (!current) {
+          if (!existing.rows[0]) {
             throw new GraphQLError("Itinerary not found.", {
               extensions: { code: "NOT_FOUND" },
+            });
+          }
+
+          if (!args.timelineEnabled && !args.sectionsEnabled) {
+            throw new GraphQLError("Choose at least one planning style.", {
+              extensions: { code: "BAD_USER_INPUT" },
             });
           }
 
@@ -1410,7 +1427,7 @@ export const schema = createSchema({
           let dayEnd: string | null = null;
           let timeInterval: number | null = null;
 
-          if (current.planning_mode === "timeline") {
+          if (args.timelineEnabled) {
             dayStart = args.dayStart ? parseTime(args.dayStart) : null;
             dayEnd = args.dayEnd ? parseTime(args.dayEnd) : null;
             timeInterval = args.timeInterval ?? null;
@@ -1432,7 +1449,9 @@ export const schema = createSchema({
                 extensions: { code: "BAD_USER_INPUT" },
               });
             }
-          } else if (args.sections) {
+          }
+
+          if (args.sectionsEnabled && args.sections) {
             await replaceItinerarySections(client, args.id, args.sections);
           }
 
@@ -1444,11 +1463,23 @@ export const schema = createSchema({
                  day_start = COALESCE($4::time, day_start),
                  day_end = COALESCE($5::time, day_end),
                  time_interval = COALESCE($6, time_interval),
+                 timeline_enabled = $7,
+                 sections_enabled = $8,
                  schedule_configured = true,
                  updated_at = CURRENT_TIMESTAMP
-             WHERE id = $7
+             WHERE id = $9
              RETURNING ${itineraryColumns}`,
-            [name, dateStart, dateEnd, dayStart, dayEnd, timeInterval, args.id],
+            [
+              name,
+              dateStart,
+              dateEnd,
+              dayStart,
+              dayEnd,
+              timeInterval,
+              args.timelineEnabled,
+              args.sectionsEnabled,
+              args.id,
+            ],
           );
           await client.query(
             `DELETE FROM itinerary_day_settings
@@ -1483,8 +1514,8 @@ export const schema = createSchema({
 
         try {
           await client.query("BEGIN");
-          const existing = await client.query<{ planning_mode: "timeline" | "sections" }>(
-            `SELECT planning_mode
+          const existing = await client.query<{ sections_enabled: boolean }>(
+            `SELECT sections_enabled
              FROM itineraries
              WHERE id = $1 AND owner_id = $2
              FOR UPDATE`,
@@ -1497,8 +1528,8 @@ export const schema = createSchema({
             });
           }
 
-          if (existing.rows[0].planning_mode !== "sections") {
-            throw new GraphQLError("This itinerary is planned on a timeline.", {
+          if (!existing.rows[0].sections_enabled) {
+            throw new GraphQLError("This itinerary does not include sections.", {
               extensions: { code: "BAD_USER_INPUT" },
             });
           }
@@ -1973,7 +2004,8 @@ export const schema = createSchema({
           day_end: string;
           time_interval: number;
           timezone: string;
-          planning_mode: "timeline" | "sections";
+          timeline_enabled: boolean;
+          sections_enabled: boolean;
         }>(
           `SELECT date_start::text AS date_start,
                   date_end::text AS date_end,
@@ -1981,7 +2013,8 @@ export const schema = createSchema({
                   day_end::text AS day_end,
                   time_interval,
                   timezone,
-                  planning_mode
+                  timeline_enabled,
+                  sections_enabled
            FROM itineraries
            WHERE id = $1 AND owner_id = $2`,
           [args.itineraryId, context.userId],
@@ -1999,8 +2032,8 @@ export const schema = createSchema({
         const sectionId = args.sectionId?.trim() || null;
         const scheduling = scheduleDate !== "" || Boolean(args.startTime) || Boolean(args.endTime);
 
-        if (sectionId && itinerary.planning_mode !== "sections") {
-          throw new GraphQLError("This itinerary is planned on a timeline.", {
+        if (sectionId && !itinerary.sections_enabled) {
+          throw new GraphQLError("This itinerary does not include sections.", {
             extensions: { code: "BAD_USER_INPUT" },
           });
         }
@@ -2011,8 +2044,8 @@ export const schema = createSchema({
           });
         }
 
-        if (!sectionId && scheduling && itinerary.planning_mode === "sections") {
-          throw new GraphQLError("This itinerary is planned in sections.", {
+        if (!sectionId && scheduling && !itinerary.timeline_enabled) {
+          throw new GraphQLError("This itinerary does not include a timeline.", {
             extensions: { code: "BAD_USER_INPUT" },
           });
         }
@@ -2383,11 +2416,6 @@ export const schema = createSchema({
                  AND siblings.category_id IS NOT DISTINCT FROM $2::uuid
                  AND siblings.in_sidebar = true
                  AND siblings.id <> activities.id
-                 AND (
-                   activities.stop_id IS NULL
-                   OR (siblings.start_at IS NOT NULL OR siblings.section_id IS NOT NULL)
-                      = (activities.start_at IS NOT NULL OR activities.section_id IS NOT NULL)
-                 )
              )
              WHERE id = $1`,
             [args.id, activity.category_id],
@@ -2430,8 +2458,7 @@ export const schema = createSchema({
           day_end: string;
           time_interval: number;
           timezone: string;
-          planning_mode: "timeline" | "sections";
-          scheduled: boolean;
+          timeline_enabled: boolean;
         }>(
           `SELECT itineraries.date_start::text AS date_start,
                   itineraries.date_end::text AS date_end,
@@ -2439,8 +2466,7 @@ export const schema = createSchema({
                   itineraries.day_end::text AS day_end,
                   itineraries.time_interval,
                   itineraries.timezone,
-                  itineraries.planning_mode,
-                  activities.start_at IS NOT NULL AS scheduled
+                  itineraries.timeline_enabled
            FROM activities
            JOIN itineraries ON itineraries.id = activities.itinerary_id
            WHERE activities.id = $1
@@ -2457,8 +2483,8 @@ export const schema = createSchema({
           });
         }
 
-        if (itinerary.planning_mode === "sections") {
-          throw new GraphQLError("This itinerary is planned in sections.", {
+        if (!itinerary.timeline_enabled) {
+          throw new GraphQLError("This itinerary does not include a timeline.", {
             extensions: { code: "BAD_USER_INPUT" },
           });
         }
@@ -2491,18 +2517,6 @@ export const schema = createSchema({
           `UPDATE activities
            SET start_at = (($3::date + $4::time) AT TIME ZONE $6),
                end_at = ((($3::date + $7::int) + $5::time) AT TIME ZONE $6),
-               sidebar_position = CASE
-                 WHEN $8::boolean OR in_sidebar = false OR stop_id IS NULL THEN sidebar_position
-                 ELSE (
-                   SELECT COALESCE(MAX(siblings.sidebar_position), -1) + 1
-                   FROM activities AS siblings
-                   WHERE siblings.itinerary_id = activities.itinerary_id
-                     AND siblings.category_id IS NOT DISTINCT FROM activities.category_id
-                     AND siblings.in_sidebar = true
-                     AND siblings.id <> activities.id
-                     AND siblings.start_at IS NOT NULL
-                 )
-               END,
                updated_at = CURRENT_TIMESTAMP
            WHERE id = $1 AND itinerary_id = $2`,
           [
@@ -2513,7 +2527,6 @@ export const schema = createSchema({
             parsedEnd.time,
             itinerary.timezone,
             parsedEnd.extraDays,
-            itinerary.scheduled,
           ],
         );
 
@@ -2521,7 +2534,7 @@ export const schema = createSchema({
       },
       unscheduleActivity: async (
         _parent,
-        args: { id: string; itineraryId: string },
+        args: { id: string; itineraryId: string; plan: "timeline" | "sections" },
         context: GraphQLContext,
       ) => {
         if (!context.userId) {
@@ -2531,11 +2544,13 @@ export const schema = createSchema({
         }
 
         const existing = await pool.query<{
-          planning_mode: "timeline" | "sections";
+          timeline_enabled: boolean;
+          sections_enabled: boolean;
           section_id: string | null;
           section_date: string | null;
         }>(
-          `SELECT itineraries.planning_mode,
+          `SELECT itineraries.timeline_enabled,
+                  itineraries.sections_enabled,
                   activities.section_id,
                   activities.section_date::text AS section_date
            FROM activities
@@ -2553,7 +2568,13 @@ export const schema = createSchema({
           });
         }
 
-        if (current.planning_mode === "sections") {
+        if (args.plan === "sections") {
+          if (!current.sections_enabled) {
+            throw new GraphQLError("This itinerary does not include sections.", {
+              extensions: { code: "BAD_USER_INPUT" },
+            });
+          }
+
           const client = await pool.connect();
 
           try {
@@ -2565,19 +2586,7 @@ export const schema = createSchema({
                    section_end_id = NULL,
                    section_end_date = NULL,
                    position = NULL,
-                   start_at = NULL,
-                   end_at = NULL,
                    in_sidebar = true,
-                   sidebar_position = (
-                     SELECT COALESCE(MAX(siblings.sidebar_position), -1) + 1
-                     FROM activities AS siblings
-                     WHERE siblings.itinerary_id = activities.itinerary_id
-                       AND siblings.category_id IS NOT DISTINCT FROM activities.category_id
-                       AND siblings.in_sidebar = true
-                       AND siblings.id <> activities.id
-                       AND siblings.start_at IS NULL
-                       AND siblings.section_id IS NULL
-                   ),
                    updated_at = CURRENT_TIMESTAMP
                WHERE id = $1
                  AND itinerary_id = $2`,
@@ -2598,22 +2607,16 @@ export const schema = createSchema({
           }
         }
 
+        if (!current.timeline_enabled) {
+          throw new GraphQLError("This itinerary does not include a timeline.", {
+            extensions: { code: "BAD_USER_INPUT" },
+          });
+        }
+
         const result = await pool.query(
           `UPDATE activities
            SET start_at = NULL,
                end_at = NULL,
-               sidebar_position = CASE
-                 WHEN in_sidebar = false OR stop_id IS NULL THEN sidebar_position
-                 ELSE (
-                   SELECT COALESCE(MAX(siblings.sidebar_position), -1) + 1
-                   FROM activities AS siblings
-                   WHERE siblings.itinerary_id = activities.itinerary_id
-                     AND siblings.category_id IS NOT DISTINCT FROM activities.category_id
-                     AND siblings.in_sidebar = true
-                     AND siblings.id <> activities.id
-                     AND siblings.start_at IS NULL
-                 )
-               END,
                updated_at = CURRENT_TIMESTAMP
            WHERE id = $1
              AND itinerary_id = $2
@@ -2830,11 +2833,11 @@ export const schema = createSchema({
         try {
           await client.query("BEGIN");
           const itineraryResult = await client.query<{
-            planning_mode: "timeline" | "sections";
+            sections_enabled: boolean;
             date_start: string;
             date_end: string;
           }>(
-            `SELECT planning_mode, date_start::text AS date_start, date_end::text AS date_end
+            `SELECT sections_enabled, date_start::text AS date_start, date_end::text AS date_end
              FROM itineraries
              WHERE id = $1 AND owner_id = $2
              FOR UPDATE`,
@@ -2848,8 +2851,8 @@ export const schema = createSchema({
             });
           }
 
-          if (itinerary.planning_mode !== "sections") {
-            throw new GraphQLError("This itinerary is planned on a timeline.", {
+          if (!itinerary.sections_enabled) {
+            throw new GraphQLError("This itinerary does not include sections.", {
               extensions: { code: "BAD_USER_INPUT" },
             });
           }
@@ -3028,31 +3031,9 @@ export const schema = createSchema({
                  section_end_id = $4,
                  section_end_date = $5,
                  position = $6,
-                 start_at = NULL,
-                 end_at = NULL,
-                 sidebar_position = CASE
-                   WHEN $7::boolean OR in_sidebar = false OR stop_id IS NULL THEN sidebar_position
-                   ELSE (
-                     SELECT COALESCE(MAX(siblings.sidebar_position), -1) + 1
-                     FROM activities AS siblings
-                     WHERE siblings.itinerary_id = activities.itinerary_id
-                       AND siblings.category_id IS NOT DISTINCT FROM activities.category_id
-                       AND siblings.in_sidebar = true
-                       AND siblings.id <> activities.id
-                       AND siblings.section_id IS NOT NULL
-                   )
-                 END,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $1`,
-            [
-              args.id,
-              placeSectionId,
-              placeDate,
-              placeEndSectionId,
-              placeEndDate,
-              index,
-              activity.section_id !== null,
-            ],
+            [args.id, placeSectionId, placeDate, placeEndSectionId, placeEndDate, index],
           );
           await client.query("COMMIT");
           return true;
@@ -3065,7 +3046,12 @@ export const schema = createSchema({
       },
       reorderSidebarActivity: async (
         _parent,
-        args: { id: string; itineraryId: string; beforeId?: string | null },
+        args: {
+          id: string;
+          itineraryId: string;
+          beforeId?: string | null;
+          plan: "timeline" | "sections";
+        },
         context: GraphQLContext,
       ) => {
         if (!context.userId) {
@@ -3091,13 +3077,16 @@ export const schema = createSchema({
             scheduled: boolean;
           }>(
             `SELECT category_id, stop_id, in_sidebar,
-                    (start_at IS NOT NULL OR section_id IS NOT NULL) AS scheduled
+                    CASE
+                      WHEN $4::text = 'sections' THEN section_id IS NOT NULL
+                      ELSE start_at IS NOT NULL
+                    END AS scheduled
              FROM activities
              WHERE id = $1
                AND itinerary_id = $2
                AND itinerary_id IN (SELECT id FROM itineraries WHERE owner_id = $3)
              FOR UPDATE`,
-            [args.id, args.itineraryId, context.userId],
+            [args.id, args.itineraryId, context.userId, args.plan],
           );
           const current = currentResult.rows[0];
 
@@ -3115,7 +3104,11 @@ export const schema = createSchema({
 
           const staysOpen = current.stop_id === null;
           const siblings = await client.query<{ id: string; scheduled: boolean }>(
-            `SELECT id, (start_at IS NOT NULL OR section_id IS NOT NULL) AS scheduled
+            `SELECT id,
+                    CASE
+                      WHEN $4::text = 'sections' THEN section_id IS NOT NULL
+                      ELSE start_at IS NOT NULL
+                    END AS scheduled
              FROM activities
              WHERE itinerary_id = $1
                AND category_id IS NOT DISTINCT FROM $2::uuid
@@ -3123,13 +3116,14 @@ export const schema = createSchema({
              ORDER BY
                CASE
                  WHEN $3::uuid IS NULL THEN 0
-                 ELSE (start_at IS NOT NULL OR section_id IS NOT NULL)::int
+                 WHEN $4::text = 'sections' THEN (section_id IS NOT NULL)::int
+                 ELSE (start_at IS NOT NULL)::int
                END,
                sidebar_position NULLS LAST,
                created_at,
                id
              FOR UPDATE`,
-            [args.itineraryId, current.category_id, current.stop_id],
+            [args.itineraryId, current.category_id, current.stop_id, args.plan],
           );
           const ordered = siblings.rows.map((activity) => ({
             id: activity.id,
