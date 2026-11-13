@@ -651,7 +651,7 @@ export default function ItinerarySections({
         className={styles.grid}
         style={stayLaneStyle(stays.laneCount, {
           gridTemplateColumns: `120px repeat(${days.length}, minmax(175px, 1fr))`,
-          gridTemplateRows: `auto repeat(${orderedSections.length}, minmax(88px, 1fr))`,
+          gridTemplateRows: `max-content repeat(${orderedSections.length}, minmax(max-content, 1fr))`,
           minWidth: `calc(120px + ${days.length} * 175px)`,
         })}
       >
@@ -661,6 +661,7 @@ export default function ItinerarySections({
             key={day.iso}
             className={[
               timelineStyles.day,
+              styles.day,
               column === 0 ? styles.firstColumn : "",
               stays.overDates.includes(day.iso) ? timelineStyles.dayStayOver : "",
             ]
