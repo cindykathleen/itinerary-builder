@@ -6,10 +6,77 @@
   background-color: var(--foreground);
 }
 
+.timelineVacation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.vacationPass {
+  display: contents;
+}
+
+.vacationScroller {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+}
+
+.vacationPanel {
+  flex: 0 0 100%;
+  height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.nowLineTrack {
+  position: relative;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.nowLine {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background-color: #e23d3d;
+}
+
+.nowLine::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #e23d3d;
+  transform: translateY(-50%);
+}
+
+.blockReadOnly,
+.stayReadOnly {
+  touch-action: auto;
+}
+
+.stayReadOnly {
+  cursor: pointer;
+}
+
 @media (max-width: 800px) {
   .timeline {
-    min-height: 320px;
-    max-height: 70vh;
+    min-height: 0;
+    max-height: none;
   }
 }
 
@@ -419,6 +486,18 @@
   border-color: transparent;
   background-color: var(--background);
   outline: none;
+}
+
+.headerText {
+  min-height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 24px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .date {

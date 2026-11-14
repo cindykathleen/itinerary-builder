@@ -11,6 +11,7 @@ import ItineraryScheduleSetup from "./ItineraryScheduleSetup";
 import ItinerarySections from "./ItinerarySections";
 import ItineraryTimeline from "./ItineraryTimeline";
 import ItineraryViewToggle from "./ItineraryViewToggle";
+import { VacationModeButton, VacationModeFrame, VacationModeHide, VacationModeProvider, VacationTodayButton } from "./VacationMode";
 import styles from "./page.module.css";
 
 const itineraryQuery = /* GraphQL */ `
@@ -266,75 +267,29 @@ export default async function ItineraryPage({
       sidebarPosition: activity.sidebarPosition,
     }));
 
-  return (
-    <main className={`page ${styles.page}`}>
-      <header className={styles.header}>
-        <div className={styles.titleRow}>
-          <Link href="/itineraries" className={styles.back} aria-label="Back to itineraries">
-            <span className={styles.backIcon} aria-hidden="true" />
-          </Link>
-          <h1 className={styles.title}>{itinerary.name}</h1>
-        </div>
-        <div className={styles.controls}>
-          <ItineraryEdit
-            itinerary={{
-              id: itinerary.id,
-              name: itinerary.name,
-              dateStart: itinerary.dateStart,
-              dateEnd: itinerary.dateEnd,
-              dayStart: itinerary.dayStart,
-              dayEnd: itinerary.dayEnd,
-              timeInterval: itinerary.timeInterval,
-              timelineEnabled: itinerary.timelineEnabled,
-              sectionsEnabled: itinerary.sectionsEnabled,
-              photoUrl: itinerary.photoUrl,
-              sections: itinerary.sections.map((section) => ({
-                id: section.id,
-                name: section.name,
-                position: section.position,
-              })),
-            }}
-          />
-          {bothStyles ? (
-            <ItineraryPlanToggle
-              itineraryId={itinerary.id}
-              plan={plan}
-              view={view}
-              stopId={stopId}
-            />
-          ) : null}
-          <ItineraryViewToggle
-            itineraryId={itinerary.id}
-            view={view}
-            plan={plan}
-            stopId={stopId}
-          />
-        </div>
-      </header>
-
-      <ActivityHighlightProvider>
-      {view === "activities" ? (
-        <ActivitySidebar
+  const side =
+    view === "activities" ? (
+      <ActivitySidebar
+        itineraryId={itinerary.id}
+        categories={categories}
+        stops={stops}
+        activities={sidebarItems}
+        plan={plan}
+      />
+    ) : (
+      <section className={`${styles.side} ${styles.mapPanel}`} aria-label="Map">
+        <ItineraryMap
+          apiKey={process.env.GOOGLE_PLACES_API_KEY ?? ""}
           itineraryId={itinerary.id}
-          categories={categories}
           stops={stops}
-          activities={sidebarItems}
+          stopId={stopId}
           plan={plan}
+          places={mapPlaces}
         />
-      ) : (
-        <section className={`${styles.side} ${styles.mapPanel}`} aria-label="Map">
-          <ItineraryMap
-            apiKey={process.env.GOOGLE_PLACES_API_KEY ?? ""}
-            itineraryId={itinerary.id}
-            stops={stops}
-            stopId={stopId}
-            plan={plan}
-            places={mapPlaces}
-          />
-        </section>
-      )}
+      </section>
+    );
 
-      {itinerary.scheduleConfigured && plan === "sections" ? (
+  const board = itinerary.scheduleConfigured && plan === "sections" ? (
         <ItinerarySections
           itineraryId={itinerary.id}
           dateStart={itinerary.dateStart}
@@ -415,8 +370,73 @@ export default async function ItineraryPage({
         />
       ) : (
         <ItineraryScheduleSetup itineraryId={itinerary.id} />
-      )}
-      </ActivityHighlightProvider>
-    </main>
+      );
+
+  return (
+    <VacationModeProvider
+      itineraryId={itinerary.id}
+      dateStart={itinerary.dateStart}
+      dateEnd={itinerary.dateEnd}
+      scheduleConfigured={itinerary.scheduleConfigured}
+      view={view}
+      plan={plan}
+      stopId={stopId}
+    >
+      <main className={`page ${styles.page}`}>
+        <header className={styles.header}>
+          <div className={styles.titleRow}>
+            <Link href="/itineraries" className={styles.back} aria-label="Back to itineraries">
+              <span className={styles.backIcon} aria-hidden="true" />
+            </Link>
+            <h1 className={styles.title}>{itinerary.name}</h1>
+            <VacationModeButton />
+          </div>
+          <div className={styles.controls}>
+            <VacationModeHide>
+              <ItineraryEdit
+                itinerary={{
+                  id: itinerary.id,
+                  name: itinerary.name,
+                  dateStart: itinerary.dateStart,
+                  dateEnd: itinerary.dateEnd,
+                  dayStart: itinerary.dayStart,
+                  dayEnd: itinerary.dayEnd,
+                  timeInterval: itinerary.timeInterval,
+                  timelineEnabled: itinerary.timelineEnabled,
+                  sectionsEnabled: itinerary.sectionsEnabled,
+                  photoUrl: itinerary.photoUrl,
+                  sections: itinerary.sections.map((section) => ({
+                    id: section.id,
+                    name: section.name,
+                    position: section.position,
+                  })),
+                }}
+              />
+            </VacationModeHide>
+            {bothStyles ? (
+              <ItineraryPlanToggle
+                itineraryId={itinerary.id}
+                plan={plan}
+                view={view}
+                stopId={stopId}
+              />
+            ) : null}
+            <VacationModeHide>
+              <ItineraryViewToggle
+                itineraryId={itinerary.id}
+                view={view}
+                plan={plan}
+                stopId={stopId}
+              />
+            </VacationModeHide>
+            <VacationTodayButton />
+          </div>
+        </header>
+
+        <ActivityHighlightProvider>
+          <VacationModeFrame side={side} board={board} />
+        </ActivityHighlightProvider>
+      </main>
+    </VacationModeProvider>
   );
 }

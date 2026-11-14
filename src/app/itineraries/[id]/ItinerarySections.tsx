@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
 import {
+  compareContinuingShares,
   moveSectionActivity,
   normalizeSectionSpan,
   sectionDropIndex,
@@ -17,8 +18,10 @@ import { closeDialogOnEscape } from "../dialog";
 import dialogStyles from "../dialog.module.css";
 import ActivityCreate, { type ActivitySlot } from "./ActivityCreate";
 import BlockNote from "./BlockNote";
+import ActivityDetailDialog, { sectionWhen, stayWhen, type ActivityDetail } from "./ActivityDetailDialog";
 import ActivityEditDialog, { type EditableActivity } from "./ActivityEditDialog";
 import { useActivityHighlight } from "./ActivityHighlight";
+import { useVacationMode, useVacationScroller, VacationDayNav } from "./VacationMode";
 import { categoryTextColor } from "./CategoryItem";
 import type { CategoryOption } from "./CategorySelect";
 import DayHeader from "./DayHeader";
@@ -89,6 +92,55 @@ function spansSections(activity: SectionActivity) {
   );
 }
 
+function continuingSpan(activity: SectionActivity) {
+  return {
+    sectionId: activity.sectionId ?? "",
+    sectionDate: activity.sectionDate ?? "",
+    endSectionId: activity.sectionEndId,
+    endSectionDate: activity.sectionEndDate,
+    position: activity.position,
+    name: activity.name,
+  };
+}
+
+function syncSharedSpans(root: HTMLElement | null) {
+  if (!root) {
+    return;
+  }
+
+  for (const grid of root.querySelectorAll<HTMLElement>("[data-section-grid]")) {
+    const anchors = new Map<string, HTMLElement>();
+
+    for (const anchor of grid.querySelectorAll<HTMLElement>("[data-span-anchor]")) {
+      const key = anchor.dataset.spanAnchor;
+
+      if (key) {
+        anchors.set(key, anchor);
+      }
+    }
+
+    for (const span of grid.querySelectorAll<HTMLElement>("[data-span-run]")) {
+      const anchor = anchors.get(span.dataset.spanRun ?? "");
+      const cell = anchor?.closest<HTMLElement>("[data-section-id]");
+
+      if (!anchor || !cell || cell.getBoundingClientRect().width < 1) {
+        if (span.style.marginTop) {
+          span.style.marginTop = "";
+        }
+
+        continue;
+      }
+
+      const inset = anchor.getBoundingClientRect().top - cell.getBoundingClientRect().top;
+      const current = Number.parseFloat(span.style.marginTop);
+
+      if (!Number.isFinite(current) || Math.abs(current - inset) > 0.5) {
+        span.style.marginTop = `${inset}px`;
+      }
+    }
+  }
+}
+
 function SectionBlock({
   activity,
   className,
@@ -104,10 +156,13 @@ function SectionBlock({
   onDragEnd,
   onDragOver,
   onDrop,
+  shareKey,
+  readOnly = false,
 }: {
   activity: SectionActivity;
   className: string;
   style: { backgroundColor: string; color: string; gridColumn?: string | number; gridRow?: string; zIndex?: number };
+  shareKey?: string;
   edges?: { start: boolean; end: boolean };
   noteKey: string;
   onPlaceNote: (block: HTMLElement) => void;
@@ -119,34 +174,48 @@ function SectionBlock({
   onDragEnd: () => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
+  readOnly?: boolean;
 }) {
   const note = activity.note?.trim() ?? "";
 
   return (
     <article
       data-activity-id={activity.id}
-      className={className}
+      data-span-run={shareKey}
+      className={[className, readOnly ? timelineStyles.blockReadOnly : ""].filter(Boolean).join(" ")}
       style={style}
-      draggable
+      draggable={!readOnly}
+      tabIndex={readOnly ? 0 : undefined}
       onClick={(event) => {
         event.stopPropagation();
         onEdit();
       }}
+      onKeyDown={
+        readOnly
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                onEdit();
+              }
+            }
+          : undefined
+      }
       onPointerEnter={(event) => onPlaceNote(event.currentTarget)}
       onFocusCapture={(event) => onPlaceNote(event.currentTarget)}
       onDragStart={(event) => {
-        if ((event.target as HTMLElement).closest("[data-resize], [data-no-drag]")) {
+        if (readOnly || (event.target as HTMLElement).closest("[data-resize], [data-no-drag]")) {
           event.preventDefault();
           return;
         }
 
         onDragStart(event);
       }}
-      onDragEnd={onDragEnd}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
+      onDragEnd={readOnly ? undefined : onDragEnd}
+      onDragOver={readOnly ? undefined : onDragOver}
+      onDrop={readOnly ? undefined : onDrop}
     >
-      {edges.start ? (
+      {!readOnly && edges.start ? (
         <>
           <span
             className={`${timelineStyles.resizeHandle} ${timelineStyles.resizeTop}`}
@@ -160,7 +229,7 @@ function SectionBlock({
           />
         </>
       ) : null}
-      {edges.end ? (
+      {!readOnly && edges.end ? (
         <>
           <span
             className={`${timelineStyles.resizeHandle} ${timelineStyles.resizeBottom}`}
@@ -189,7 +258,7 @@ function SectionBlock({
           </svg>
         </span>
       ) : null}
-      {note ? (
+      {!readOnly && note ? (
         <BlockNote
           activity={activity}
           noteKey={noteKey}
@@ -197,6 +266,7 @@ function SectionBlock({
           onCommit={(_activity, next) => onSaveNote(next)}
         />
       ) : null}
+      {readOnly ? null : (
       <button
         className={timelineStyles.blockDelete}
         type="button"
@@ -209,6 +279,7 @@ function SectionBlock({
       >
         ×
       </button>
+      )}
     </article>
   );
 }
@@ -236,6 +307,7 @@ export default function ItinerarySections({
   const headings = new Map(daySettings.map((day) => [day.date, day.heading?.trim() ?? ""]));
   const orderedSections = [...sections].sort((left, right) => left.position - right.position);
   const boardRef = useRef<HTMLElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const createRef = useRef<HTMLDialogElement>(null);
   const addUnscheduledRef = useRef<(id: string) => void>(() => {});
@@ -248,14 +320,36 @@ export default function ItinerarySections({
   const [pendingCreate, setPendingCreate] = useState<ActivitySlot | null>(null);
   const [editing, setEditing] = useState<EditableActivity | null>(null);
   const [editToken, setEditToken] = useState(0);
+  const [detail, setDetail] = useState<ActivityDetail | null>(null);
+  const vacation = useVacationMode();
+  const readOnly = vacation.enabled;
+  useVacationScroller(scrollerRef);
   const nextOrderKey = activities.map(activityKey).join("|");
   const highlight = useActivityHighlight();
+  const openDetail = (activity: SectionActivity) => {
+    setDetail({
+      name: activity.name,
+      when: sectionWhen(activity, days, orderedSections) || stayWhen(activity.stays, days),
+      placeId: activity.googlePlaceId,
+      placeName: activity.googlePlaceName,
+      placeAddress: activity.googlePlaceAddress,
+      note: activity.note,
+    });
+  };
   const stays = useAccommodationStays({
     itineraryId,
     days,
     boardRef,
     activities,
     categories,
+    readOnly,
+    onOpen: (activityId) => {
+      const activity = items.find((item) => item.id === activityId);
+
+      if (activity) {
+        openDetail(activity);
+      }
+    },
   });
 
   if (nextOrderKey !== orderKey) {
@@ -524,6 +618,40 @@ export default function ItinerarySections({
     }
   }, [pendingCreate]);
 
+  const shareLayoutKey = items
+    .map((activity) =>
+      [
+        activity.id,
+        activity.sectionId ?? "",
+        activity.sectionDate ?? "",
+        activity.sectionEndId ?? "",
+        activity.sectionEndDate ?? "",
+        activity.position ?? "",
+      ].join(":"),
+    )
+    .join("|");
+
+  useLayoutEffect(() => {
+    syncSharedSpans(boardRef.current);
+  });
+
+  useEffect(() => {
+    const root = boardRef.current;
+
+    if (!root) {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => syncSharedSpans(root));
+    observer.observe(root);
+
+    for (const cell of root.querySelectorAll<HTMLElement>("[data-section-id]")) {
+      observer.observe(cell);
+    }
+
+    return () => observer.disconnect();
+  }, [shareLayoutKey, readOnly, sections.length, days.length]);
+
   const allowDrop = (event: DragEvent<HTMLElement>) => {
     if (!hasDragType(event.dataTransfer, "text/plain") || hasDragType(event.dataTransfer, STAY_BLOCK)) {
       return false;
@@ -645,18 +773,41 @@ export default function ItinerarySections({
     }
   };
 
+  const panels = readOnly ? days.map((day) => [day]) : [days];
+
   return (
-    <section ref={boardRef} className={styles.board} aria-label="Sections">
+    <section
+      ref={boardRef}
+      className={[styles.board, readOnly ? styles.boardVacation : ""].filter(Boolean).join(" ")}
+      aria-label="Sections"
+    >
+      <div
+        ref={readOnly ? scrollerRef : undefined}
+        className={readOnly ? timelineStyles.vacationScroller : timelineStyles.vacationPass}
+      >
+      {panels.map((columns) => {
+        const focused = readOnly;
+        const stayPanel = stays.blocksFor(focused ? columns[0].iso : null);
+
+        return (
+          <div
+            key={focused ? columns[0].iso : "all"}
+            className={focused ? timelineStyles.vacationPanel : timelineStyles.vacationPass}
+            data-vacation-date={focused ? columns[0].iso : undefined}
+            aria-hidden={focused && columns[0].iso !== vacation.date ? true : undefined}
+            inert={focused && columns[0].iso !== vacation.date ? true : undefined}
+          >
       <div
         className={styles.grid}
-        style={stayLaneStyle(stays.laneCount, {
-          gridTemplateColumns: `120px repeat(${days.length}, minmax(175px, 1fr))`,
+        data-section-grid=""
+        style={stayLaneStyle(stayPanel.laneCount, {
+          gridTemplateColumns: `120px repeat(${columns.length}, minmax(${focused ? "0" : "175px"}, 1fr))`,
           gridTemplateRows: `max-content repeat(${orderedSections.length}, minmax(max-content, 1fr))`,
-          minWidth: `calc(120px + ${days.length} * 175px)`,
+          minWidth: focused ? 0 : `calc(120px + ${columns.length} * 175px)`,
         })}
       >
         <div className={styles.corner} />
-        {days.map((day, column) => (
+        {columns.map((day, column) => (
           <div
             key={day.iso}
             className={[
@@ -669,18 +820,23 @@ export default function ItinerarySections({
               .join(" ")}
             style={{ gridColumn: column + 2, gridRow: 1 }}
             data-stay-date={day.iso}
-            {...stays.dayHandlers(day.iso)}
+            {...(readOnly ? {} : stays.dayHandlers(day.iso))}
           >
             <DayHeader
               itineraryId={itineraryId}
               date={day.iso}
               label={day.label}
               heading={headings.get(day.iso) ?? ""}
+              readOnly={readOnly}
             />
-            <div className={timelineStyles.date}>{day.label}</div>
+            {readOnly ? (
+              <VacationDayNav date={day.iso} label={day.label} />
+            ) : (
+              <div className={timelineStyles.date}>{day.label}</div>
+            )}
           </div>
         ))}
-        {stays.blocks}
+        {stayPanel.blocks}
         {orderedSections.map((section, row) => (
           <div key={section.id} style={{ display: "contents" }}>
             <div
@@ -691,8 +847,22 @@ export default function ItinerarySections({
             >
               {section.name}
             </div>
-            {days.map((day, column) => {
+            {columns.map((day, column) => {
               const placed = cellItems(section.id, day.iso);
+              const cards = placed.filter((activity) => !spansSections(activity));
+              const shares =
+                cards.length === 0
+                  ? []
+                  : placed
+                      .filter(spansSections)
+                      .sort((left, right) =>
+                        compareContinuingShares(
+                          orderedSections,
+                          dayIsos,
+                          continuingSpan(left),
+                          continuingSpan(right),
+                        ),
+                      );
               const cellTarget =
                 dropTarget?.sectionId === section.id && dropTarget.date === day.iso;
 
@@ -701,6 +871,7 @@ export default function ItinerarySections({
                   key={`${section.id}-${day.iso}`}
                   className={[
                     styles.cell,
+                    shares.length > 0 ? styles.cellShared : "",
                     column === 0 ? styles.firstColumn : "",
                     row === orderedSections.length - 1 ? styles.lastRow : "",
                     cellTarget ? styles.cellOver : "",
@@ -711,24 +882,27 @@ export default function ItinerarySections({
                   data-section={section.name}
                   data-section-id={section.id}
                   style={{ gridColumn: column + 2, gridRow: row + 2 }}
-                  onClick={() =>
-                    setPendingCreate({
-                      date: day.iso,
-                      startTime: "",
-                      endTime: "",
-                      sectionId: section.id,
-                      label: `${day.label}, ${section.name}`,
-                    })
+                  onClick={
+                    readOnly
+                      ? undefined
+                      : () =>
+                          setPendingCreate({
+                            date: day.iso,
+                            startTime: "",
+                            endTime: "",
+                            sectionId: section.id,
+                            label: `${day.label}, ${section.name}`,
+                          })
                   }
                   onDragOver={(event) => {
-                    if (!allowDrop(event)) {
+                    if (readOnly || !allowDrop(event)) {
                       return;
                     }
 
                     setDropTarget({ sectionId: section.id, date: day.iso, beforeId: null });
                   }}
                   onDrop={(event) => {
-                    if (!allowDrop(event)) {
+                    if (readOnly || !allowDrop(event)) {
                       return;
                     }
 
@@ -736,9 +910,7 @@ export default function ItinerarySections({
                     void moveActivity(id, section.id, day.iso, dropTarget?.beforeId ?? null);
                   }}
                 >
-                  {placed
-                    .filter((activity) => !spansSections(activity))
-                    .map((activity) => {
+                  {cards.map((activity) => {
                       const highlighted =
                         highlight?.hoveredId === activity.id ||
                         (highlight?.hoveredPlaceId !== null &&
@@ -763,7 +935,13 @@ export default function ItinerarySections({
                           noteKey={`${section.id}:${day.iso}`}
                           onPlaceNote={placeSectionNote}
                           onSaveNote={(next) => saveSectionNote(activity, next)}
+                          readOnly={readOnly}
                           onEdit={() => {
+                            if (readOnly) {
+                              openDetail(activity);
+                              return;
+                            }
+
                             if (draggedClick.current || suppressClick.current) {
                               return;
                             }
@@ -811,6 +989,14 @@ export default function ItinerarySections({
                         />
                       );
                     })}
+                  {shares.map((activity) => (
+                    <div
+                      key={activity.id}
+                      className={styles.spanShare}
+                      data-span-anchor={`${activity.id}:${day.iso}`}
+                      aria-hidden="true"
+                    />
+                  ))}
                 </div>
               );
             })}
@@ -833,7 +1019,7 @@ export default function ItinerarySections({
           }).flatMap((run) => {
             const startRow = orderedSections.findIndex((section) => section.id === run.sectionId);
             const endRow = orderedSections.findIndex((section) => section.id === run.endSectionId);
-            const column = days.findIndex((day) => day.iso === run.sectionDate);
+            const column = columns.findIndex((day) => day.iso === run.sectionDate);
 
             if (startRow < 0 || endRow < 0 || column < 0) {
               return [];
@@ -843,6 +1029,7 @@ export default function ItinerarySections({
               <SectionBlock
                 key={`${activity.id}:${run.sectionDate}`}
                 activity={activity}
+                shareKey={run.first ? `${activity.id}:${activity.sectionDate}` : undefined}
                 edges={{ start: run.first, end: run.last }}
                 className={[timelineStyles.block, styles.span, highlighted ? timelineStyles.blockHighlighted : ""]
                   .filter(Boolean)
@@ -856,7 +1043,13 @@ export default function ItinerarySections({
                 noteKey={`${activity.id}:${run.sectionDate}`}
                 onPlaceNote={placeSectionNote}
                 onSaveNote={(next) => saveSectionNote(activity, next)}
+                readOnly={readOnly}
                 onEdit={() => {
+                  if (readOnly) {
+                    openDetail(activity);
+                    return;
+                  }
+
                   if (draggedClick.current || suppressClick.current) {
                     return;
                   }
@@ -906,8 +1099,12 @@ export default function ItinerarySections({
           });
         })}
       </div>
+          </div>
+        );
+      })}
+      </div>
 
-      {editing ? (
+      {editing && !readOnly ? (
         <ActivityEditDialog
           key={editing.id}
           itineraryId={itineraryId}
@@ -919,6 +1116,7 @@ export default function ItinerarySections({
         />
       ) : null}
 
+      {readOnly ? null : (
       <ActivityCreate
         itineraryId={itineraryId}
         categories={categories}
@@ -927,6 +1125,9 @@ export default function ItinerarySections({
         slot={pendingCreate}
         onDismiss={() => setPendingCreate(null)}
       />
+      )}
+
+      <ActivityDetailDialog detail={detail} onClose={() => setDetail(null)} />
 
       <dialog
         ref={confirmRef}

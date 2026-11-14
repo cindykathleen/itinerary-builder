@@ -9,12 +9,22 @@ export default function DayHeader({
   date,
   label,
   heading,
+  readOnly = false,
 }: {
   itineraryId: string;
   date: string;
   label: string;
   heading: string;
+  readOnly?: boolean;
 }) {
+  if (readOnly) {
+    if (!heading.trim()) {
+      return null;
+    }
+
+    return <div className={styles.headerText}>{heading}</div>;
+  }
+
   const [value, setValue] = useState(heading);
   const saved = useRef(heading);
   const skipCommit = useRef(false);

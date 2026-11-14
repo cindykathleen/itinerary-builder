@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 24px;
+  gap: 8px;
   min-width: 0;
   min-height: 0;
 }
@@ -36,6 +36,35 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.headerActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.external,
+.external:hover,
+.external:focus-visible {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text-secondary);
+}
+
+.external:hover,
+.external:focus-visible {
+  color: var(--text-primary);
+}
+
+.external svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .title {
@@ -70,6 +99,25 @@
   flex-direction: column;
   flex: 1;
   gap: 16px;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detailValue,
+.detailMuted,
+.detailNote {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  white-space: pre-wrap;
+}
+
+.detailMuted {
+  color: var(--text-secondary);
 }
 
 .field {

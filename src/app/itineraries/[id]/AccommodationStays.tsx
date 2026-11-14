@@ -79,12 +79,16 @@ export function useAccommodationStays({
   boardRef,
   activities,
   categories,
+  readOnly = false,
+  onOpen,
 }: {
   itineraryId: string;
   days: { iso: string }[];
   boardRef: RefObject<HTMLElement | null>;
   activities: StayActivity[];
   categories: { id: string; name: string; logistics: boolean }[];
+  readOnly?: boolean;
+  onOpen?: (activityId: string) => void;
 }) {
   const dayIsos = days.map((day) => day.iso);
   const accommodationCategoryId =
@@ -145,9 +149,6 @@ export function useAccommodationStays({
       end: stay.endDate,
     }));
   });
-  const lanes = assignStayLanes(placed, dayIsos);
-  const laneCount = lanes.reduce((highest, item) => Math.max(highest, item.lane + 1), 0);
-
   const replaceStays = (
     activityId: string,
     stays: { id: string; startDate: string; endDate: string }[],
@@ -248,7 +249,12 @@ export function useAccommodationStays({
     return { start: date, end: date };
   };
 
-  const dayHandlers = (date: string) => ({
+  const dayHandlers = (date: string) => {
+    if (readOnly) {
+      return {};
+    }
+
+    return {
     onDragOver: (event: DragEvent<HTMLElement>) => {
       if (!hasDragType(event.dataTransfer, STAY_DRAG)) {
         return;
@@ -298,7 +304,8 @@ export function useAccommodationStays({
 
       void saveStay(id, stayId, next.start, next.end, items);
     },
-  });
+    };
+  };
 
   const resizeStay = (
     stay: { id: string; activityId: string; start: string; end: string },
@@ -354,80 +361,133 @@ export function useAccommodationStays({
     window.addEventListener("pointerup", onUp);
   };
 
-  const blocks = lanes.map(({ stay, lane }) => {
-    const startIndex = dayIsos.indexOf(stay.start);
-    const endIndex = dayIsos.indexOf(stay.end);
+  const blocksFor = (focusDate: string | null) => {
+    const visible = focusDate
+      ? placed.flatMap((stay) =>
+          stayCovers(dayIsos, stay, focusDate) ? [{ ...stay, start: focusDate, end: focusDate }] : [],
+        )
+      : placed;
+    const isos = focusDate ? [focusDate] : dayIsos;
+    const laneItems = assignStayLanes(visible, isos);
+    const count = laneItems.reduce((highest, item) => Math.max(highest, item.lane + 1), 0);
+    const blocks = laneItems.map(({ stay, lane }) => {
+      const startIndex = isos.indexOf(stay.start);
+      const endIndex = isos.indexOf(stay.end);
 
-    return (
-      <article
-        key={stay.id}
-        data-activity-id={stay.activityId}
-        className={styles.stay}
-        style={{
-          gridColumn: `${startIndex + 2} / ${endIndex + 3}`,
-          gridRow: 1,
-          alignSelf: "start",
-          ["--stay-lane" as string]: lane,
-          marginTop: 2 + lane * LANE_HEIGHT,
-          backgroundColor: stay.color,
-          color: categoryTextColor(stay.color) ?? "var(--text-primary)",
-        }}
-        draggable
-        onDragStart={(event) => {
-          if ((event.target as HTMLElement).closest("[data-resize], [data-no-drag]")) {
-            event.preventDefault();
-            return;
+      return (
+        <article
+          key={stay.id}
+          data-activity-id={stay.activityId}
+          className={[styles.stay, readOnly ? styles.stayReadOnly : ""].filter(Boolean).join(" ")}
+          style={{
+            gridColumn: `${startIndex + 2} / ${endIndex + 3}`,
+            gridRow: 1,
+            alignSelf: "start",
+            ["--stay-lane" as string]: lane,
+            marginTop: 2 + lane * LANE_HEIGHT,
+            backgroundColor: stay.color,
+            color: categoryTextColor(stay.color) ?? "var(--text-primary)",
+          }}
+          draggable={!readOnly}
+          onClick={
+            readOnly && onOpen
+              ? (event) => {
+                  event.stopPropagation();
+                  onOpen(stay.activityId);
+                }
+              : undefined
           }
-
-          event.dataTransfer.setData("text/plain", stay.activityId);
-          event.dataTransfer.setData(STAY_DRAG, stay.activityId);
-          event.dataTransfer.setData(STAY_BLOCK, stay.id);
-          event.dataTransfer.effectAllowed = "move";
-        }}
-        onDragOver={(event) => {
-          const date = boardRef.current ? dateAtX(boardRef.current, event.clientX) : null;
-
-          if (date) {
-            dayHandlers(date).onDragOver(event);
+          onKeyDown={
+            readOnly && onOpen
+              ? (event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onOpen(stay.activityId);
+                  }
+                }
+              : undefined
           }
-        }}
-        onDrop={(event) => {
-          const date = boardRef.current ? dateAtX(boardRef.current, event.clientX) : null;
+          tabIndex={readOnly ? 0 : undefined}
+          onDragStart={(event) => {
+            if (readOnly || (event.target as HTMLElement).closest("[data-resize], [data-no-drag]")) {
+              event.preventDefault();
+              return;
+            }
 
-          if (date) {
-            dayHandlers(date).onDrop(event);
-          }
-        }}
-      >
-        <span
-          className={`${styles.resizeHandle} ${styles.resizeLeft}`}
-          data-resize
-          onPointerDown={(event) => resizeStay(stay, "start", event)}
-        />
-        <span
-          className={`${styles.resizeHandle} ${styles.resizeRight}`}
-          data-resize
-          onPointerDown={(event) => resizeStay(stay, "end", event)}
-        />
-        <span className={styles.stayName}>{stay.name}</span>
-        <button
-          className={styles.blockDelete}
-          type="button"
-          aria-label={`Remove ${stay.name}`}
-          data-no-drag
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            void removeStay(stay.activityId, stay.id, items);
+            event.dataTransfer.setData("text/plain", stay.activityId);
+            event.dataTransfer.setData(STAY_DRAG, stay.activityId);
+            event.dataTransfer.setData(STAY_BLOCK, stay.id);
+            event.dataTransfer.effectAllowed = "move";
+          }}
+          onDragOver={(event) => {
+            if (readOnly) {
+              return;
+            }
+
+            const date = boardRef.current ? dateAtX(boardRef.current, event.clientX) : null;
+
+            if (date) {
+              dayHandlers(date).onDragOver?.(event);
+            }
+          }}
+          onDrop={(event) => {
+            if (readOnly) {
+              return;
+            }
+
+            const date = boardRef.current ? dateAtX(boardRef.current, event.clientX) : null;
+
+            if (date) {
+              dayHandlers(date).onDrop?.(event);
+            }
           }}
         >
-          ×
-        </button>
-      </article>
-    );
-  });
+          {readOnly ? null : (
+            <>
+              <span
+                className={`${styles.resizeHandle} ${styles.resizeLeft}`}
+                data-resize
+                onPointerDown={(event) => resizeStay(stay, "start", event)}
+              />
+              <span
+                className={`${styles.resizeHandle} ${styles.resizeRight}`}
+                data-resize
+                onPointerDown={(event) => resizeStay(stay, "end", event)}
+              />
+            </>
+          )}
+          <span className={styles.stayName}>{stay.name}</span>
+          {readOnly ? null : (
+            <button
+              className={styles.blockDelete}
+              type="button"
+              aria-label={`Remove ${stay.name}`}
+              data-no-drag
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void removeStay(stay.activityId, stay.id, items);
+              }}
+            >
+              ×
+            </button>
+          )}
+        </article>
+      );
+    });
 
-  return { laneCount, overDates, dayHandlers, blocks };
+    return { laneCount: count, blocks };
+  };
+
+  const allStays = blocksFor(null);
+
+  return {
+    laneCount: allStays.laneCount,
+    overDates,
+    dayHandlers,
+    blocks: allStays.blocks,
+    blocksFor,
+  };
 }
 
 export function stayLaneStyle(laneCount: number, style: CSSProperties): CSSProperties {
