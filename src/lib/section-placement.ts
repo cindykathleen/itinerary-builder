@@ -207,6 +207,17 @@ export function shiftSectionSpan(
   );
 }
 
+export function compareContinuingShares(
+  sections: readonly { id: string; position: number }[],
+  days: readonly string[],
+  left: SectionSpan & { position: number | null; name: string },
+  right: SectionSpan & { position: number | null; name: string },
+) {
+  const byLength = sectionSpanCells(sections, days, left).length - sectionSpanCells(sections, days, right).length;
+
+  return byLength || (left.position ?? 0) - (right.position ?? 0) || left.name.localeCompare(right.name);
+}
+
 export function sectionDropIndex(
   cellIds: readonly string[],
   draggedId: string,

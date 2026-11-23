@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  compareContinuingShares,
   moveSectionActivity,
   normalizeSectionSpan,
   sectionDropIndex,
@@ -100,6 +101,30 @@ describe("sectionSpanRuns", () => {
         last: true,
       },
     ]);
+  });
+});
+
+describe("compareContinuingShares", () => {
+  it("stacks the longer span after the shorter one", () => {
+    const overnight = {
+      name: "Overnight",
+      position: 0,
+      sectionId: "afternoon",
+      sectionDate: "2026-06-01",
+      endSectionId: "morning",
+      endSectionDate: "2026-06-02",
+    };
+    const evening = {
+      name: "Evening",
+      position: 1,
+      sectionId: "afternoon",
+      sectionDate: "2026-06-01",
+      endSectionId: "night",
+      endSectionDate: "2026-06-01",
+    };
+
+    expect(compareContinuingShares(sections, days, overnight, evening)).toBeGreaterThan(0);
+    expect(compareContinuingShares(sections, days, evening, overnight)).toBeLessThan(0);
   });
 });
 
