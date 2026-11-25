@@ -1,6 +1,6 @@
 # Itinerary Builder
 
-A trip planning app that lets users create itineraries, organize activities by stop and category, schedule plans on a day-by-day timeline, and visualize Google Places on an interactive map.
+A trip planning app that lets users create itineraries, organize activities by stop and category, plan them on a timeline or in named sections, mark accommodation stays, and visualize Google Places on an interactive map.
 
 Built with Next.js, React, PostgreSQL, GraphQL Yoga, Better Auth, and Google Places. Tests use Vitest and Playwright.
 
@@ -20,7 +20,7 @@ From a card menu you can rename, archive, or delete an itinerary. Archived and t
 
 ### Schedule
 
-The first time you open an itinerary, you set stop names, the start and end of each day, and a 30- or 60-minute grid. New itineraries start with two trip-wide logistics categories: Transportation and Accommodations. You can later edit the name, dates, day window, and interval.
+The first time you open an itinerary, you name the stops and choose at least one planning style. Timeline uses a day window and a 30- or 60-minute grid. Sections uses named parts of the day, such as Morning and Afternoon. An itinerary can include both, and you can switch between them. New itineraries start with two trip-wide logistics categories: Transportation and Accommodations. You can later edit the name, dates, planning styles, day window, interval, and section names.
 
 ### Stops and categories
 
@@ -28,11 +28,19 @@ Stops can be added, renamed, and deleted. Each stop has its own colored categori
 
 ### Activities
 
-An activity has a name, an optional note, a category, a stop, and an optional Google Place chosen from autocomplete. Unscheduled activities stay in the sidebar and can be dragged onto the timeline. Scheduled blocks can be moved, resized within a day or across days, and returned to the sidebar. Overlapping blocks share a column. Each day has an editable heading.
+An activity has a name, an optional note, a category, a stop, and an optional Google Place chosen from autocomplete. Unscheduled activities stay in the sidebar. On a timeline, a block can be moved, resized within a day or across days, and returned to the sidebar. Overlapping blocks share a column. On a sections board, an activity is placed in a named section without a time, can stretch across later sections, and stays listed in the sidebar. Each day has an editable heading.
+
+### Stays
+
+An Accommodations activity can be dragged onto a day to mark a night. A stay can cover several days, and separate stays on the same activity merge when they overlap. Stays can be resized or removed.
+
+### Vacation mode
+
+When the schedule is set, vacation mode focuses the board on one day. It opens on today when today falls inside the trip, and you can step to the previous or next day. Editing, the sidebar, and the map are hidden. Opening an activity shows its details.
 
 ### Map
 
-Each itinerary toggles between Activities and Map. The map shows place pins colored from their activities, and an info window lists the activities at that place. Hovering an activity or place highlights it across the sidebar, timeline, and map.
+Each itinerary toggles between Activities and Map. The map follows the planning style that is open. It shows place pins colored from their activities, and an info window lists the activities at that place. Hovering an activity or place highlights it across the sidebar, the board, and the map.
 
 ## Setup
 
