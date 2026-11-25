@@ -63,7 +63,7 @@ test("places an activity in Morning without a time and filters the map to one st
   await expect(map.getByTitle(`${hotel.name}, not on the timeline`)).toBeVisible();
 
   await page.getByRole("group", { name: "Stops" }).getByRole("button", { name: "Taipei" }).click();
-  await expect(page).toHaveURL(/view=map&stop=/);
+  await expect(page).toHaveURL(/view=map&plan=sections&stop=/);
   await expect(map.getByTitle(`${park.name}, on the timeline`)).toBeVisible();
   await expect(map.getByTitle(`${hotel.name}, not on the timeline`)).toHaveCount(0);
 });

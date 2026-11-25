@@ -28,6 +28,11 @@ describe("sectionDropIndex", () => {
   it("keeps the activity where it is when dropped on itself", () => {
     expect(sectionDropIndex(["a", "b"], "a", "a")).toBe(0);
   });
+
+  it("appends when the activity it would precede is not in the cell", () => {
+    expect(sectionDropIndex(["a", "b"], "c", "missing")).toBe(2);
+    expect(sectionDropIndex(["a"], "missing", "missing")).toBe(0);
+  });
 });
 
 describe("normalizeSectionSpan", () => {
@@ -56,6 +61,26 @@ describe("normalizeSectionSpan", () => {
       endSectionId: null,
       endSectionDate: null,
     });
+  });
+
+  it("rejects a cell that is not on the board", () => {
+    expect(normalizeSectionSpan(sections, days, "morning", "2026-06-01", "missing", "2026-06-01")).toBeNull();
+    expect(
+      sectionSpanCells(sections, days, {
+        sectionId: "missing",
+        sectionDate: "2026-06-01",
+        endSectionId: null,
+        endSectionDate: null,
+      }),
+    ).toEqual([]);
+    expect(
+      sectionSpanRuns(sections, [], {
+        sectionId: "morning",
+        sectionDate: "2026-06-01",
+        endSectionId: null,
+        endSectionDate: null,
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -126,6 +151,29 @@ describe("compareContinuingShares", () => {
     expect(compareContinuingShares(sections, days, overnight, evening)).toBeGreaterThan(0);
     expect(compareContinuingShares(sections, days, evening, overnight)).toBeLessThan(0);
   });
+
+  it("breaks a length tie by position, then name", () => {
+    const later = {
+      name: "Zebra",
+      position: 2,
+      sectionId: "morning",
+      sectionDate: "2026-06-01",
+      endSectionId: null,
+      endSectionDate: null,
+    };
+    const earlier = {
+      name: "Alpha",
+      position: 1,
+      sectionId: "morning",
+      sectionDate: "2026-06-01",
+      endSectionId: null,
+      endSectionDate: null,
+    };
+    const sameSpot = { ...earlier, name: "Beta", position: 1 };
+
+    expect(compareContinuingShares(sections, days, later, earlier)).toBeGreaterThan(0);
+    expect(compareContinuingShares(sections, days, sameSpot, earlier)).toBeGreaterThan(0);
+  });
 });
 
 describe("shiftSectionSpan", () => {
@@ -149,6 +197,45 @@ describe("shiftSectionSpan", () => {
       endSectionId: "night",
       endSectionDate: "2026-06-03",
     });
+  });
+
+  it("moves a single cell without inventing an end", () => {
+    expect(
+      shiftSectionSpan(
+        sections,
+        days,
+        {
+          sectionId: "morning",
+          sectionDate: "2026-06-01",
+          endSectionId: null,
+          endSectionDate: null,
+        },
+        "night",
+        "2026-06-01",
+      ),
+    ).toEqual({
+      sectionId: "night",
+      sectionDate: "2026-06-01",
+      endSectionId: null,
+      endSectionDate: null,
+    });
+  });
+
+  it("rejects a move onto a cell that is not on the board", () => {
+    expect(
+      shiftSectionSpan(
+        sections,
+        days,
+        {
+          sectionId: "morning",
+          sectionDate: "2026-06-01",
+          endSectionId: null,
+          endSectionDate: null,
+        },
+        "missing",
+        "2026-06-01",
+      ),
+    ).toBeNull();
   });
 
   it("slides the span back so it stays on the board", () => {
@@ -210,6 +297,31 @@ describe("moveSectionActivity", () => {
       ["a", "morning", 0],
       ["c", "morning", 1],
       ["b", "morning", 2],
+    ]);
+  });
+
+  it("leaves the list alone when the activity is missing", () => {
+    expect(
+      moveSectionActivity(activities, {
+        id: "missing",
+        sectionId: "morning",
+        sectionDate: "2026-06-01",
+        position: 0,
+      }),
+    ).toBe(activities);
+  });
+
+  it("clamps a drop position that is past the end of the cell", () => {
+    expect(
+      moveSectionActivity(activities, {
+        id: "open",
+        sectionId: "night",
+        sectionDate: "2026-06-01",
+        position: 9,
+      }).filter((activity) => activity.sectionId === "night"),
+    ).toEqual([
+      { id: "c", sectionId: "night", sectionDate: "2026-06-01", position: 0 },
+      { id: "open", sectionId: "night", sectionDate: "2026-06-01", position: 1 },
     ]);
   });
 

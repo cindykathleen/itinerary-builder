@@ -17,6 +17,10 @@ export default function DayHeader({
   heading: string;
   readOnly?: boolean;
 }) {
+  const [value, setValue] = useState(heading);
+  const saved = useRef(heading);
+  const skipCommit = useRef(false);
+
   if (readOnly) {
     if (!heading.trim()) {
       return null;
@@ -24,10 +28,6 @@ export default function DayHeader({
 
     return <div className={styles.headerText}>{heading}</div>;
   }
-
-  const [value, setValue] = useState(heading);
-  const saved = useRef(heading);
-  const skipCommit = useRef(false);
 
   const commit = async () => {
     const next = value.trim();
