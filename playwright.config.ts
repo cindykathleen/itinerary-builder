@@ -8,6 +8,10 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is missing from .env.local");
 }
 
+if (!localEnv.SIGNUP_ACCESS_SECRET) {
+  throw new Error("SIGNUP_ACCESS_SECRET is missing from .env.local");
+}
+
 const port = 3001;
 const baseURL = `http://localhost:${port}`;
 
@@ -33,6 +37,7 @@ export default defineConfig({
       NEXT_DIST_DIR: ".next-e2e",
       BETTER_AUTH_URL: baseURL,
       BETTER_AUTH_SECRET: localEnv.BETTER_AUTH_SECRET ?? "",
+      SIGNUP_ACCESS_SECRET: localEnv.SIGNUP_ACCESS_SECRET,
       GOOGLE_PLACES_API_KEY: "test-key",
       GOOGLE_PLACES_FIXTURES: "1",
       R2_FIXTURES: "1",

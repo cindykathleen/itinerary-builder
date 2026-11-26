@@ -5,7 +5,16 @@ import { loadLocalEnv, testDatabaseUrl } from "./env";
 export const password = "e2e-password";
 
 export async function signUp(page: Page, email: string) {
+  const accessCode = loadLocalEnv().SIGNUP_ACCESS_SECRET;
+
+  if (!accessCode) {
+    throw new Error("SIGNUP_ACCESS_SECRET is missing from .env.local");
+  }
+
   await page.goto("/sign-up");
+  await page.getByLabel("Access code").fill(accessCode);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Create a New Account" })).toBeVisible();
   await page.getByLabel("Name").fill("E2E Tester");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password *", { exact: true }).fill(password);
