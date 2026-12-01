@@ -102,7 +102,7 @@ export async function createBothStylesItinerary(page: Page, name: string) {
   await expect(page.getByRole("region", { name: "Timeline" })).toBeVisible();
 }
 
-async function queryTestDatabase<T extends Record<string, any>>(
+async function queryTestDatabase<T extends Record<string, unknown>>(
   email: string,
   sql: string,
   params: unknown[],

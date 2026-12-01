@@ -339,7 +339,6 @@ export default function ItinerarySections({
   const stays = useAccommodationStays({
     itineraryId,
     days,
-    boardRef,
     activities,
     categories,
     readOnly,
@@ -778,6 +777,7 @@ export default function ItinerarySections({
   return (
     <section
       ref={boardRef}
+      data-stay-board=""
       className={[styles.board, readOnly ? styles.boardVacation : ""].filter(Boolean).join(" ")}
       aria-label="Sections"
     >
