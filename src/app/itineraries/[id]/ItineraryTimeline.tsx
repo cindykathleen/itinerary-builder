@@ -238,7 +238,6 @@ export default function ItineraryTimeline({
   const stays = useAccommodationStays({
     itineraryId,
     days,
-    boardRef: timelineRef,
     activities,
     categories,
     readOnly,
@@ -1052,6 +1051,7 @@ export default function ItineraryTimeline({
   return (
     <section
       ref={timelineRef}
+      data-stay-board=""
       className={[
         styles.timeline,
         readOnly ? styles.timelineVacation : "",

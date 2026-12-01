@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties, DragEvent, PointerEvent as ReactPointerEvent, RefObject } from "react";
+import type { CSSProperties, DragEvent, PointerEvent as ReactPointerEvent } from "react";
 import { categoryTextColor } from "@/lib/category-color";
 import {
   assignStayLanes,
@@ -29,6 +29,10 @@ const LANE_HEIGHT = 36;
 
 function hasDragType(dataTransfer: DataTransfer, type: string) {
   return Array.from(dataTransfer.types).includes(type);
+}
+
+function stayBoard(node: Element) {
+  return node.closest<HTMLElement>("[data-stay-board]");
 }
 
 function dateAtX(root: HTMLElement, clientX: number) {
@@ -76,7 +80,6 @@ function staysFrom(ranges: { id: string; start: string; end: string }[]) {
 export function useAccommodationStays({
   itineraryId,
   days,
-  boardRef,
   activities,
   categories,
   readOnly = false,
@@ -84,7 +87,6 @@ export function useAccommodationStays({
 }: {
   itineraryId: string;
   days: { iso: string }[];
-  boardRef: RefObject<HTMLElement | null>;
   activities: StayActivity[];
   categories: { id: string; name: string; logistics: boolean }[];
   readOnly?: boolean;
@@ -314,7 +316,7 @@ export function useAccommodationStays({
   ) => {
     event.preventDefault();
     event.stopPropagation();
-    const board = boardRef.current;
+    const board = stayBoard(event.currentTarget);
 
     if (!board) {
       return;
@@ -424,7 +426,8 @@ export function useAccommodationStays({
               return;
             }
 
-            const date = boardRef.current ? dateAtX(boardRef.current, event.clientX) : null;
+            const board = stayBoard(event.currentTarget);
+            const date = board ? dateAtX(board, event.clientX) : null;
 
             if (date) {
               dayHandlers(date).onDragOver?.(event);
@@ -435,7 +438,8 @@ export function useAccommodationStays({
               return;
             }
 
-            const date = boardRef.current ? dateAtX(boardRef.current, event.clientX) : null;
+            const board = stayBoard(event.currentTarget);
+            const date = board ? dateAtX(board, event.clientX) : null;
 
             if (date) {
               dayHandlers(date).onDrop?.(event);
