@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 24px;
+  gap: 8px;
   min-width: 0;
   min-height: 0;
 }
@@ -36,6 +36,35 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.headerActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.external,
+.external:hover,
+.external:focus-visible {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text-secondary);
+}
+
+.external:hover,
+.external:focus-visible {
+  color: var(--text-primary);
+}
+
+.external svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .title {
@@ -70,6 +99,25 @@
   flex-direction: column;
   flex: 1;
   gap: 16px;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detailValue,
+.detailMuted,
+.detailNote {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  white-space: pre-wrap;
+}
+
+.detailMuted {
+  color: var(--text-secondary);
 }
 
 .field {
@@ -108,6 +156,45 @@
 .choice input {
   width: auto;
   margin: 0;
+}
+
+.styleSwitch {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 8px;
+  background-color: var(--background);
+}
+
+.styleSwitch button {
+  flex: 1;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--text-primary);
+}
+
+.styleSwitch button:hover,
+.styleSwitch button:focus-visible {
+  border-color: transparent;
+  color: var(--primary);
+}
+
+.styleSwitch button[aria-pressed="true"],
+.styleSwitch button[aria-pressed="true"]:hover,
+.styleSwitch button[aria-pressed="true"]:focus-visible {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: #ffffff;
+}
+
+.stylePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stylePanel[hidden] {
+  display: none;
 }
 
 .dialog :is(input[type="text"], input[type="date"], input[type="time"], textarea, select) {

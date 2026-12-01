@@ -8,7 +8,8 @@ import { updateItinerary } from "../actions";
 import CoverControls from "../CoverControls";
 import { closeDialogOnEscape } from "../dialog";
 import dialogStyles from "../dialog.module.css";
-import SectionListEditor from "../SectionListEditor";
+import PlanningStyleFields from "../PlanningStyleFields";
+import type { PlanningStyle } from "../PlanningStyleFields";
 import styles from "./page.module.css";
 
 function isEndDateBeforeStart(start: string, end: string) {
@@ -19,8 +20,6 @@ function isEndTimeBeforeStart(start: string, end: string) {
   return Boolean(start && end && end <= start);
 }
 
-type PlanningMode = "timeline" | "sections";
-
 type SectionDraft = {
   key: string;
   id: string | null;
@@ -30,9 +29,11 @@ type SectionDraft = {
 function sectionDrafts(
   sections: { id: string; name: string; position: number }[],
 ): SectionDraft[] {
-  return [...(sections ?? [])]
+  const drafts = [...(sections ?? [])]
     .sort((left, right) => left.position - right.position)
     .map((section) => ({ key: section.id, id: section.id, name: section.name }));
+
+  return drafts.length > 0 ? drafts : [{ key: "section-new", id: null, name: "" }];
 }
 
 function sectionListError(values: string[]) {
@@ -75,7 +76,8 @@ export default function ItineraryEdit({
     dayStart: string;
     dayEnd: string;
     timeInterval: number;
-    planningMode: PlanningMode;
+    timelineEnabled: boolean;
+    sectionsEnabled: boolean;
     photoUrl: string | null;
     sections: {
       id: string;
@@ -93,21 +95,25 @@ export default function ItineraryEdit({
   const [dayStart, setDayStart] = useState(itinerary.dayStart);
   const [dayEnd, setDayEnd] = useState(itinerary.dayEnd);
   const [timeInterval, setTimeInterval] = useState(String(itinerary.timeInterval));
+  const [style, setStyle] = useState<PlanningStyle>(
+    itinerary.timelineEnabled ? "timeline" : "sections",
+  );
+  const [includeTimeline, setIncludeTimeline] = useState(itinerary.timelineEnabled);
+  const [includeSections, setIncludeSections] = useState(itinerary.sectionsEnabled);
   const [sections, setSections] = useState(() => sectionDrafts(itinerary.sections));
   const [nextSectionKey, setNextSectionKey] = useState(1);
-  const sectionsMode = itinerary.planningMode === "sections";
   const dateRangeError = isEndDateBeforeStart(dateStart, dateEnd);
   const timeRangeError = isEndTimeBeforeStart(dayStart, dayEnd);
   const sectionError = sectionListError(sections.map((section) => section.name));
-  const fieldsFilled =
-    name.trim() !== "" &&
-    dateStart !== "" &&
-    dateEnd !== "" &&
-    (sectionsMode || (dayStart !== "" && dayEnd !== "" && timeInterval !== ""));
+  const timelineReady = dayStart !== "" && dayEnd !== "" && timeInterval !== "" && !timeRangeError;
+  const sectionsReady = sectionsAreValid(sections.map((section) => section.name));
+  const fieldsFilled = name.trim() !== "" && dateStart !== "" && dateEnd !== "";
   const canSubmit =
     fieldsFilled &&
     !dateRangeError &&
-    (sectionsMode ? sectionsAreValid(sections.map((section) => section.name)) : !timeRangeError);
+    (includeTimeline || includeSections) &&
+    (!includeTimeline || timelineReady) &&
+    (!includeSections || sectionsReady);
 
   const openDialog = () => {
     setName(itinerary.name);
@@ -116,6 +122,9 @@ export default function ItineraryEdit({
     setDayStart(itinerary.dayStart);
     setDayEnd(itinerary.dayEnd);
     setTimeInterval(String(itinerary.timeInterval));
+    setStyle(itinerary.timelineEnabled ? "timeline" : "sections");
+    setIncludeTimeline(itinerary.timelineEnabled);
+    setIncludeSections(itinerary.sectionsEnabled);
     setSections(sectionDrafts(itinerary.sections));
     endDateRef.current?.setCustomValidity("");
     endTimeRef.current?.setCustomValidity("");
@@ -140,10 +149,12 @@ export default function ItineraryEdit({
     endDateRef.current?.setCustomValidity(
       dateRangeError ? "End date cannot be earlier than the start date." : "",
     );
-    if (!sectionsMode) {
+    if (includeTimeline) {
       endTimeRef.current?.setCustomValidity(
         timeRangeError ? "Day end must be later than the day start." : "",
       );
+    } else {
+      endTimeRef.current?.setCustomValidity("");
     }
 
     if (dateRangeError) {
@@ -152,7 +163,7 @@ export default function ItineraryEdit({
       return;
     }
 
-    if (!sectionsMode && timeRangeError) {
+    if (includeTimeline && timeRangeError) {
       event.preventDefault();
       endTimeRef.current?.reportValidity();
     }
@@ -172,7 +183,6 @@ export default function ItineraryEdit({
       >
         <form className={dialogStyles.form} action={save} onSubmit={guardSubmit}>
           <input type="hidden" name="id" value={itinerary.id} />
-          <input type="hidden" name="planningMode" value={itinerary.planningMode} />
 
           <div className={dialogStyles.header}>
             <h2 id="edit-itinerary-title" className={dialogStyles.title}>
@@ -252,103 +262,34 @@ export default function ItineraryEdit({
               </div>
             </fieldset>
 
-            {sectionsMode ? (
-              <div className={dialogStyles.field}>
-                <span id="edit-sections-label">
-                  Sections <span className="required">*</span>
-                </span>
-                <p id="edit-sections-help" className={dialogStyles.note}>
-                  Planning style cannot be changed. Use names like Morning, Afternoon, and Night
-                  when the plan should stay loose.
-                </p>
-                <SectionListEditor
-                  sections={sections}
-                  labelledBy="edit-sections-label"
-                  describedBy="edit-sections-help"
-                  withIds
-                  canAdd={sections.length < 12}
-                  onChange={setSections}
-                  onAdd={() => {
-                    const key = `section-${nextSectionKey}`;
-                    setNextSectionKey((current) => current + 1);
-                    setSections((current) => [...current, { key, id: null, name: "" }]);
-                  }}
-                />
-                {sectionError ? (
-                  <p className={dialogStyles.hint} role="alert">
-                    {sectionError}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-            <>
-            <fieldset className={dialogStyles.fieldset}>
-              <div className={dialogStyles.field}>
-                <label htmlFor="edit-day-start">
-                  Day start <span className="required">*</span>
-                </label>
-                <input
-                  id="edit-day-start"
-                  name="dayStart"
-                  type="time"
-                  value={dayStart}
-                  onChange={(event) => setDayStart(event.target.value)}
-                  required
-                />
-              </div>
-              <div className={dialogStyles.field}>
-                <label htmlFor="edit-day-end">
-                  Day end <span className="required">*</span>
-                </label>
-                <input
-                  id="edit-day-end"
-                  name="dayEnd"
-                  type="time"
-                  ref={endTimeRef}
-                  value={dayEnd}
-                  onChange={(event) => setDayEnd(event.target.value)}
-                  required
-                  aria-invalid={timeRangeError || undefined}
-                  aria-describedby={timeRangeError ? "edit-time-error" : undefined}
-                />
-                {timeRangeError ? (
-                  <p id="edit-time-error" className={dialogStyles.hint} role="alert">
-                    Day end must be later than the day start.
-                  </p>
-                ) : null}
-              </div>
-            </fieldset>
-
-            <fieldset className={dialogStyles.fieldset}>
-              <legend>
-                Time interval <span className="required">*</span>
-              </legend>
-              <div className={dialogStyles.choices}>
-                <label className={dialogStyles.choice}>
-                  <input
-                    type="radio"
-                    name="timeInterval"
-                    value="30"
-                    checked={timeInterval === "30"}
-                    onChange={(event) => setTimeInterval(event.target.value)}
-                    required
-                  />
-                  30m
-                </label>
-                <label className={dialogStyles.choice}>
-                  <input
-                    type="radio"
-                    name="timeInterval"
-                    value="60"
-                    checked={timeInterval === "60"}
-                    onChange={(event) => setTimeInterval(event.target.value)}
-                  />
-                  1hr
-                </label>
-              </div>
-            </fieldset>
-            </>
-            )}
+            <PlanningStyleFields
+              idPrefix="edit"
+              style={style}
+              onStyleChange={setStyle}
+              includeTimeline={includeTimeline}
+              includeSections={includeSections}
+              onIncludeTimelineChange={setIncludeTimeline}
+              onIncludeSectionsChange={setIncludeSections}
+              dayStart={dayStart}
+              dayEnd={dayEnd}
+              timeInterval={timeInterval}
+              onDayStartChange={setDayStart}
+              onDayEndChange={setDayEnd}
+              onTimeIntervalChange={setTimeInterval}
+              endTimeRef={endTimeRef}
+              timeRangeError={timeRangeError}
+              sections={sections}
+              onSectionsChange={(next) =>
+                setSections(next.map((section) => ({ ...section, id: section.id ?? null })))
+              }
+              onAddSection={() => {
+                const key = `section-${nextSectionKey}`;
+                setNextSectionKey((current) => current + 1);
+                setSections((current) => [...current, { key, id: null, name: "" }]);
+              }}
+              sectionError={sectionError}
+              withSectionIds
+            />
           </div>
 
           <div className={dialogStyles.actions}>

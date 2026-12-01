@@ -35,6 +35,7 @@ test("places an activity in Morning without a time and filters the map to one st
   await dialog.getByLabel("Name").fill("Temple visit");
   await dialog.getByPlaceholder("Search for a place").fill("park");
   await dialog.getByRole("option", { name: park.name }).click();
+  await dialog.getByLabel("Add to activities sidebar").check();
   await dialog.getByLabel("Place").click();
   await dialog.getByRole("option", { name: "Taipei" }).click();
   await dialog.getByRole("button", { name: "Create" }).click();
@@ -62,7 +63,7 @@ test("places an activity in Morning without a time and filters the map to one st
   await expect(map.getByTitle(`${hotel.name}, not on the timeline`)).toBeVisible();
 
   await page.getByRole("group", { name: "Stops" }).getByRole("button", { name: "Taipei" }).click();
-  await expect(page).toHaveURL(/view=map&stop=/);
+  await expect(page).toHaveURL(/view=map&plan=sections&stop=/);
   await expect(map.getByTitle(`${park.name}, on the timeline`)).toBeVisible();
   await expect(map.getByTitle(`${hotel.name}, not on the timeline`)).toHaveCount(0);
 });

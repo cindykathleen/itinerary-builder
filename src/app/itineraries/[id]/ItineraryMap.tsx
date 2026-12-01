@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useActivityHighlight } from "./ActivityHighlight";
+import { itineraryHref } from "./itinerary-href";
 import { loadGoogleMaps } from "./load-google-maps";
 import styles from "./page.module.css";
 
@@ -322,21 +323,17 @@ function MapStopSwitcher({
   itineraryId,
   stops,
   stopId,
+  plan,
 }: {
   itineraryId: string;
   stops: { id: string; name: string }[];
   stopId: string | null;
+  plan: "timeline" | "sections";
 }) {
   const router = useRouter();
 
   const select = (next: string | null) => {
-    const params = new URLSearchParams({ view: "map" });
-
-    if (next) {
-      params.set("stop", next);
-    }
-
-    router.push(`/itineraries/${itineraryId}?${params.toString()}`);
+    router.push(itineraryHref(itineraryId, { view: "map", plan, stopId: next }));
   };
 
   return (
@@ -363,12 +360,14 @@ export default function ItineraryMap({
   itineraryId,
   stops,
   stopId,
+  plan,
   places,
 }: {
   apiKey: string;
   itineraryId: string;
   stops: { id: string; name: string }[];
   stopId: string | null;
+  plan: "timeline" | "sections";
   places: MapPlace[];
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -573,7 +572,7 @@ export default function ItineraryMap({
   if (!apiKey) {
     return (
       <>
-        <MapStopSwitcher itineraryId={itineraryId} stops={stops} stopId={stopId} />
+        <MapStopSwitcher itineraryId={itineraryId} stops={stops} stopId={stopId} plan={plan} />
         <div className={styles.mapStage}>
           <p className={styles.mapStatus}>Google Maps is not configured.</p>
         </div>
@@ -587,7 +586,7 @@ export default function ItineraryMap({
 
   return (
     <>
-      <MapStopSwitcher itineraryId={itineraryId} stops={stops} stopId={stopId} />
+      <MapStopSwitcher itineraryId={itineraryId} stops={stops} stopId={stopId} plan={plan} />
       <div className={styles.mapStage}>
         <div ref={canvasRef} className={styles.mapCanvas} />
         {error ? <p className={styles.mapStatus}>{error}</p> : null}

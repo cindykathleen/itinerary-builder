@@ -14,12 +14,16 @@
 }
 
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   min-width: 0;
+  background-color: var(--background);
 }
 
 .titleRow {
@@ -27,7 +31,6 @@
   align-items: center;
   gap: 16px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .back {
@@ -69,6 +72,112 @@
   flex-shrink: 0;
   align-items: center;
   gap: 24px;
+}
+
+.vacationFrame {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.vacationIcon,
+.vacationIcon:hover {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: var(--primary);
+  color: #ffffff;
+}
+
+.vacationIcon:hover {
+  background-color: var(--primary-hover);
+  color: #ffffff;
+}
+
+.vacationTip {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 8px);
+  z-index: 30;
+  padding: 8px 12px;
+  border: 1px solid var(--surface);
+  border-radius: 8px;
+  background-color: var(--foreground);
+  box-shadow: 0 8px 24px rgba(26, 32, 44, 0.12);
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 24px;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateY(-50%);
+}
+
+.vacationTip[data-place="below"] {
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.vacationIcon:hover .vacationTip,
+.vacationIcon:focus-visible .vacationTip {
+  visibility: visible;
+}
+
+.vacationDayNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.vacationDayLabel {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.vacationStep,
+.vacationStep:hover,
+.vacationStep:disabled {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  background-color: transparent;
+}
+
+.vacationStep:hover {
+  color: var(--primary);
+}
+
+.vacationPrev,
+.vacationNext {
+  width: 8px;
+  height: 8px;
+  border-bottom: 2px solid currentColor;
+  border-left: 2px solid currentColor;
+}
+
+.vacationPrev {
+  transform: rotate(45deg);
+}
+
+.vacationNext {
+  transform: rotate(-135deg);
 }
 
 .edit,
@@ -1032,25 +1141,45 @@
 @media (max-width: 800px) {
   .page,
   .page:has(.activities) {
-    height: auto;
-    max-height: none;
-    min-height: 100vh;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    align-content: start;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-content: stretch;
     padding: 16px;
-    overflow: visible;
+    overflow: hidden;
   }
 
   .header {
-    grid-column: 1;
+    flex: none;
+    grid-column: auto;
   }
 
   .column,
   .side {
+    flex: 0 1 auto;
     width: 100%;
     max-width: none;
+    max-height: 40%;
+    min-height: 0;
+    overflow: auto;
     justify-self: stretch;
+  }
+
+  .page > :last-child {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .vacationFrame {
+    overflow: hidden;
+  }
+
+  .logistics {
+    max-height: none;
   }
 
   .activities {
@@ -1065,7 +1194,7 @@
   }
 
   .mapPanel {
-    height: 480px;
+    height: min(480px, 40%);
   }
 
   .mapCanvas :global(.gm-style-iw-c) {

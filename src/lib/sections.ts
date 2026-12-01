@@ -3,7 +3,6 @@ const MAX_SECTION_NAME_LENGTH = 40;
 
 export function sectionNames(values: string[]) {
   const names: string[] = [];
-  const seen = new Set<string>();
 
   for (const value of values) {
     const name = value.trim();
@@ -16,13 +15,6 @@ export function sectionNames(values: string[]) {
       throw new Error("Section name must be 40 characters or fewer.");
     }
 
-    const key = name.toLocaleLowerCase();
-
-    if (seen.has(key)) {
-      throw new Error("Section names must be unique.");
-    }
-
-    seen.add(key);
     names.push(name);
   }
 

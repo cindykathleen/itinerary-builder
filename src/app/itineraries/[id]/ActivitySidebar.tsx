@@ -22,6 +22,7 @@ type SidebarActivity = {
   googlePlaceName: string | null;
   googlePlaceAddress: string | null;
   startDate: string | null;
+  placed: boolean;
   sidebarPosition: number | null;
 };
 
@@ -35,14 +36,20 @@ function SubmitButton({ label, disabled }: { label: string; disabled?: boolean }
   );
 }
 
-function onItinerary(activity: SidebarActivity) {
-  return activity.stopId !== null && activity.startDate !== null;
+type PlanStyle = "timeline" | "sections";
+
+function onItinerary(activity: SidebarActivity, plan: PlanStyle) {
+  if (activity.stopId === null) {
+    return false;
+  }
+
+  return plan === "sections" ? activity.placed : activity.startDate !== null;
 }
 
-function listedActivities(activities: SidebarActivity[]) {
+function listedActivities(activities: SidebarActivity[], plan: PlanStyle) {
   return [...activities]
     .sort((left, right) => {
-      const group = Number(onItinerary(left)) - Number(onItinerary(right));
+      const group = Number(onItinerary(left, plan)) - Number(onItinerary(right, plan));
 
       if (group !== 0) {
         return group;
@@ -54,7 +61,7 @@ function listedActivities(activities: SidebarActivity[]) {
       id: activity.id,
       name: activity.name,
       note: activity.note,
-      scheduled: onItinerary(activity),
+      scheduled: onItinerary(activity, plan),
       stopId: activity.stopId,
       googlePlaceId: activity.googlePlaceId,
       googlePlaceName: activity.googlePlaceName,
@@ -185,18 +192,23 @@ function CategoryList({
   allCategories,
   stops,
   activities,
+  plan,
+  stayDrag = false,
 }: {
   itineraryId: string;
   categories: CategoryOption[];
   allCategories: CategoryOption[];
   stops: StopOption[];
   activities: SidebarActivity[];
+  plan: PlanStyle;
+  stayDrag?: boolean;
 }) {
   const categoryIds = new Set(categories.map((category) => category.id));
   const uncategorized = listedActivities(
     activities.filter(
       (activity) => activity.categoryId === null || !categoryIds.has(activity.categoryId),
     ),
+    plan,
   );
 
   if (categories.length === 0 && uncategorized.length === 0) {
@@ -214,8 +226,11 @@ function CategoryList({
           color={category.color}
           categories={allCategories}
           stops={stops}
+          stayDrag={stayDrag && category.name.trim().toLowerCase() === "accommodations"}
+          plan={plan}
           activities={listedActivities(
             activities.filter((activity) => activity.categoryId === category.id),
+            plan,
           )}
         />
       ))}
@@ -229,6 +244,7 @@ function CategoryList({
           readOnly
           categories={allCategories}
           stops={stops}
+          plan={plan}
           activities={uncategorized}
         />
       ) : null}
@@ -241,11 +257,13 @@ export default function ActivitySidebar({
   categories,
   stops,
   activities,
+  plan,
 }: {
   itineraryId: string;
   categories: CategoryOption[];
   stops: StopOption[];
   activities: SidebarActivity[];
+  plan: PlanStyle;
 }) {
   const createRef = useRef<HTMLDialogElement>(null);
   const renameRef = useRef<HTMLDialogElement>(null);
@@ -308,6 +326,8 @@ export default function ActivitySidebar({
         allCategories={categories}
         stops={stops}
         activities={logisticsActivities}
+        plan={plan}
+        stayDrag
       />
     </section>
     <section className={`${styles.side} ${styles.activities}`} aria-label="Activities">
@@ -341,6 +361,7 @@ export default function ActivitySidebar({
         allCategories={categories}
         stops={stops}
         activities={placeActivities}
+        plan={plan}
       />
 
       <dialog

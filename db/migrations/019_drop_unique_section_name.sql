@@ -1,0 +1,1 @@
+DROP INDEX unique_section_name_per_itinerary;

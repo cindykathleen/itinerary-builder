@@ -176,9 +176,7 @@ export default function ActivityEditDialog({
             />
           </div>
 
-          {placedInSection ? (
-            <input type="hidden" name="inSidebar" value="false" />
-          ) : activity.inSidebar ? null : (
+          {activity.inSidebar ? null : (
             <>
               <input type="hidden" name="inSidebar" value={addToSidebar ? "true" : "false"} />
               <label className={dialogStyles.choice} htmlFor={sidebarFieldId}>

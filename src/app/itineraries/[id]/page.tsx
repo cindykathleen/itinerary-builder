@@ -6,10 +6,12 @@ import { ActivityHighlightProvider } from "./ActivityHighlight";
 import ActivitySidebar from "./ActivitySidebar";
 import ItineraryEdit from "./ItineraryEdit";
 import ItineraryMap from "./ItineraryMap";
+import ItineraryPlanToggle from "./ItineraryPlanToggle";
 import ItineraryScheduleSetup from "./ItineraryScheduleSetup";
 import ItinerarySections from "./ItinerarySections";
 import ItineraryTimeline from "./ItineraryTimeline";
 import ItineraryViewToggle from "./ItineraryViewToggle";
+import { VacationModeButton, VacationModeFrame, VacationModeHide, VacationModeProvider, VacationTodayButton } from "./VacationMode";
 import styles from "./page.module.css";
 
 const itineraryQuery = /* GraphQL */ `
@@ -24,7 +26,8 @@ const itineraryQuery = /* GraphQL */ `
       timeInterval
       timeFormat
       scheduleConfigured
-      planningMode
+      timelineEnabled
+      sectionsEnabled
       photoUrl
       sections {
         id
@@ -70,6 +73,13 @@ const itineraryQuery = /* GraphQL */ `
         endTime
         sectionId
         sectionDate
+        sectionEndId
+        sectionEndDate
+        stays {
+          id
+          startDate
+          endDate
+        }
         position
         sidebarPosition
         createdAt
@@ -89,7 +99,8 @@ type ItineraryQuery = {
     timeInterval: number;
     timeFormat: string;
     scheduleConfigured: boolean;
-    planningMode: "timeline" | "sections";
+    timelineEnabled: boolean;
+    sectionsEnabled: boolean;
     photoUrl: string | null;
     sections: {
       id: string;
@@ -135,6 +146,13 @@ type ItineraryQuery = {
       endTime: string | null;
       sectionId: string | null;
       sectionDate: string | null;
+      sectionEndId: string | null;
+      sectionEndDate: string | null;
+      stays: {
+        id: string;
+        startDate: string;
+        endDate: string;
+      }[];
       position: number | null;
       sidebarPosition: number | null;
       createdAt: string;
@@ -143,6 +161,7 @@ type ItineraryQuery = {
 };
 
 type ItineraryView = "activities" | "map";
+type PlanStyle = "timeline" | "sections";
 
 function parseView(value: string | string[] | undefined): ItineraryView {
   const view = Array.isArray(value) ? value[0] : value;
@@ -152,6 +171,20 @@ function parseView(value: string | string[] | undefined): ItineraryView {
   }
 
   return "activities";
+}
+
+function activePlan(
+  value: string | string[] | undefined,
+  timelineEnabled: boolean,
+  sectionsEnabled: boolean,
+): PlanStyle {
+  const plan = Array.isArray(value) ? value[0] : value;
+
+  if (timelineEnabled && sectionsEnabled) {
+    return plan === "sections" ? "sections" : "timeline";
+  }
+
+  return sectionsEnabled ? "sections" : "timeline";
 }
 
 function parseStop(value: string | string[] | undefined, stops: { id: string }[]) {
@@ -169,7 +202,7 @@ export default async function ItineraryPage({
   searchParams,
 }: PageProps<"/itineraries/[id]">) {
   const { id } = await params;
-  const { view: viewParam, stop: stopParam } = await searchParams;
+  const { view: viewParam, stop: stopParam, plan: planParam } = await searchParams;
   const view = parseView(viewParam);
   const { itinerary } = await executeGraphQL<ItineraryQuery>(itineraryQuery, {
     id,
@@ -191,6 +224,8 @@ export default async function ItineraryPage({
     name: stop.name,
   }));
   const stopId = parseStop(stopParam, stops);
+  const plan = activePlan(planParam, itinerary.timelineEnabled, itinerary.sectionsEnabled);
+  const bothStyles = itinerary.timelineEnabled && itinerary.sectionsEnabled;
   const categoryColors = new Map(categories.map((category) => [category.id, category.color]));
   const mapPlaces = placesForStop(
     itinerary.googlePlaces.map((place) => ({
@@ -206,9 +241,10 @@ export default async function ItineraryPage({
           id: activity.id,
           name: activity.name,
           stopId: activity.stopId,
-          onTimeline: Boolean(
-            (activity.startDate && activity.startTime && activity.endTime) || activity.sectionId,
-          ),
+          onTimeline:
+            plan === "sections"
+              ? activity.sectionId !== null
+              : Boolean(activity.startDate && activity.startTime && activity.endTime),
           createdAt: activity.createdAt,
           color: categoryColors.get(activity.categoryId ?? "") ?? "#E0E6ED",
         })),
@@ -227,62 +263,33 @@ export default async function ItineraryPage({
       googlePlaceName: activity.googlePlaceName,
       googlePlaceAddress: activity.googlePlaceAddress,
       startDate: activity.startDate,
+      placed: activity.sectionId !== null,
       sidebarPosition: activity.sidebarPosition,
     }));
 
-  return (
-    <main className={`page ${styles.page}`}>
-      <header className={styles.header}>
-        <div className={styles.titleRow}>
-          <Link href="/itineraries" className={styles.back} aria-label="Back to itineraries">
-            <span className={styles.backIcon} aria-hidden="true" />
-          </Link>
-          <h1 className={styles.title}>{itinerary.name}</h1>
-        </div>
-        <div className={styles.controls}>
-          <ItineraryEdit
-            itinerary={{
-              id: itinerary.id,
-              name: itinerary.name,
-              dateStart: itinerary.dateStart,
-              dateEnd: itinerary.dateEnd,
-              dayStart: itinerary.dayStart,
-              dayEnd: itinerary.dayEnd,
-              timeInterval: itinerary.timeInterval,
-              planningMode: itinerary.planningMode,
-              photoUrl: itinerary.photoUrl,
-              sections: itinerary.sections.map((section) => ({
-                id: section.id,
-                name: section.name,
-                position: section.position,
-              })),
-            }}
-          />
-          <ItineraryViewToggle itineraryId={itinerary.id} view={view} />
-        </div>
-      </header>
-
-      <ActivityHighlightProvider>
-      {view === "activities" ? (
-        <ActivitySidebar
+  const side =
+    view === "activities" ? (
+      <ActivitySidebar
+        itineraryId={itinerary.id}
+        categories={categories}
+        stops={stops}
+        activities={sidebarItems}
+        plan={plan}
+      />
+    ) : (
+      <section className={`${styles.side} ${styles.mapPanel}`} aria-label="Map">
+        <ItineraryMap
+          apiKey={process.env.GOOGLE_PLACES_API_KEY ?? ""}
           itineraryId={itinerary.id}
-          categories={categories}
           stops={stops}
-          activities={sidebarItems}
+          stopId={stopId}
+          plan={plan}
+          places={mapPlaces}
         />
-      ) : (
-        <section className={`${styles.side} ${styles.mapPanel}`} aria-label="Map">
-          <ItineraryMap
-            apiKey={process.env.GOOGLE_PLACES_API_KEY ?? ""}
-            itineraryId={itinerary.id}
-            stops={stops}
-            stopId={stopId}
-            places={mapPlaces}
-          />
-        </section>
-      )}
+      </section>
+    );
 
-      {itinerary.scheduleConfigured && itinerary.planningMode === "sections" ? (
+  const board = itinerary.scheduleConfigured && plan === "sections" ? (
         <ItinerarySections
           itineraryId={itinerary.id}
           dateStart={itinerary.dateStart}
@@ -313,6 +320,13 @@ export default async function ItineraryPage({
             inSidebar: activity.inSidebar,
             sectionId: activity.sectionId,
             sectionDate: activity.sectionDate?.slice(0, 10) ?? null,
+            sectionEndId: activity.sectionEndId,
+            sectionEndDate: activity.sectionEndDate?.slice(0, 10) ?? null,
+            stays: activity.stays.map((stay) => ({
+              id: stay.id,
+              startDate: stay.startDate.slice(0, 10),
+              endDate: stay.endDate.slice(0, 10),
+            })),
             position: activity.position,
           }))}
         />
@@ -347,12 +361,82 @@ export default async function ItineraryPage({
             startDate: activity.startDate,
             startTime: activity.startTime,
             endTime: activity.endTime,
+            stays: activity.stays.map((stay) => ({
+              id: stay.id,
+              startDate: stay.startDate.slice(0, 10),
+              endDate: stay.endDate.slice(0, 10),
+            })),
           }))}
         />
       ) : (
         <ItineraryScheduleSetup itineraryId={itinerary.id} />
-      )}
-      </ActivityHighlightProvider>
-    </main>
+      );
+
+  return (
+    <VacationModeProvider
+      itineraryId={itinerary.id}
+      dateStart={itinerary.dateStart}
+      dateEnd={itinerary.dateEnd}
+      scheduleConfigured={itinerary.scheduleConfigured}
+      view={view}
+      plan={plan}
+      stopId={stopId}
+    >
+      <main className={`page ${styles.page}`}>
+        <header className={styles.header}>
+          <div className={styles.titleRow}>
+            <Link href="/itineraries" className={styles.back} aria-label="Back to itineraries">
+              <span className={styles.backIcon} aria-hidden="true" />
+            </Link>
+            <h1 className={styles.title}>{itinerary.name}</h1>
+            <VacationModeButton />
+          </div>
+          <div className={styles.controls}>
+            <VacationModeHide>
+              <ItineraryEdit
+                itinerary={{
+                  id: itinerary.id,
+                  name: itinerary.name,
+                  dateStart: itinerary.dateStart,
+                  dateEnd: itinerary.dateEnd,
+                  dayStart: itinerary.dayStart,
+                  dayEnd: itinerary.dayEnd,
+                  timeInterval: itinerary.timeInterval,
+                  timelineEnabled: itinerary.timelineEnabled,
+                  sectionsEnabled: itinerary.sectionsEnabled,
+                  photoUrl: itinerary.photoUrl,
+                  sections: itinerary.sections.map((section) => ({
+                    id: section.id,
+                    name: section.name,
+                    position: section.position,
+                  })),
+                }}
+              />
+            </VacationModeHide>
+            {bothStyles ? (
+              <ItineraryPlanToggle
+                itineraryId={itinerary.id}
+                plan={plan}
+                view={view}
+                stopId={stopId}
+              />
+            ) : null}
+            <VacationModeHide>
+              <ItineraryViewToggle
+                itineraryId={itinerary.id}
+                view={view}
+                plan={plan}
+                stopId={stopId}
+              />
+            </VacationModeHide>
+            <VacationTodayButton />
+          </div>
+        </header>
+
+        <ActivityHighlightProvider>
+          <VacationModeFrame side={side} board={board} />
+        </ActivityHighlightProvider>
+      </main>
+    </VacationModeProvider>
   );
 }

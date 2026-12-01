@@ -1,28 +1,34 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { itineraryHref } from "./itinerary-href";
 import styles from "./page.module.css";
 
 type ItineraryView = "activities" | "map";
+type PlanStyle = "timeline" | "sections";
 
 export default function ItineraryViewToggle({
   itineraryId,
   view,
+  plan,
+  stopId,
 }: {
   itineraryId: string;
   view: ItineraryView;
+  plan: PlanStyle;
+  stopId: string | null;
 }) {
   const router = useRouter();
 
   const showActivities = () => {
     if (view !== "activities") {
-      router.push(`/itineraries/${itineraryId}`);
+      router.push(itineraryHref(itineraryId, { view: "activities", plan, stopId }));
     }
   };
 
   const showMap = () => {
     if (view !== "map") {
-      router.push(`/itineraries/${itineraryId}?view=map`);
+      router.push(itineraryHref(itineraryId, { view: "map", plan, stopId }));
     }
   };
 

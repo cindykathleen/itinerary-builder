@@ -63,13 +63,16 @@ test("indents an activity that overlaps another", async ({ page }) => {
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();
 
-  const walk = await timeline.locator('[aria-label="Morning walk"]').boundingBox();
-  const museum = await timeline.locator('[aria-label="Museum"]').boundingBox();
+  await expect.poll(async () => {
+    const walk = await timeline.locator('[aria-label="Morning walk"]').boundingBox();
+    const museum = await timeline.locator('[aria-label="Museum"]').boundingBox();
 
-  expect(walk).not.toBeNull();
-  expect(museum).not.toBeNull();
+    if (!walk || !museum) {
+      return false;
+    }
 
-  const boxes = [walk!, museum!].sort((left, right) => left.x - right.x);
-  expect(boxes[1].x).toBeGreaterThan(boxes[0].x + 4);
-  expect(boxes[1].width).toBeLessThan(boxes[0].width - 4);
+    const boxes = [walk, museum].sort((left, right) => left.x - right.x);
+
+    return boxes[1].x > boxes[0].x + 4 && boxes[1].width < boxes[0].width - 4;
+  }).toBe(true);
 });

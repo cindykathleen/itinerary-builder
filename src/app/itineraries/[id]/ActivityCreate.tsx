@@ -54,13 +54,12 @@ export default function ActivityCreate({
   const stopFieldId = useId();
   const sidebarFieldId = useId();
   const fromTimeline = slot !== null;
-  const inSection = Boolean(slot?.sectionId);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [stopId, setStopId] = useState(defaultStopId ?? "");
   const [addToSidebar, setAddToSidebar] = useState(false);
-  const showPlaceFields = !fromTimeline || addToSidebar || inSection;
+  const showPlaceFields = !fromTimeline || addToSidebar;
   const placeCategories = categoriesForStop(categories, stopId);
   const canSubmit = name.trim() !== "";
 
@@ -181,9 +180,7 @@ export default function ActivityCreate({
             />
           </div>
 
-          {inSection ? <input type="hidden" name="inSidebar" value="false" /> : null}
-
-          {fromTimeline && !inSection ? (
+          {fromTimeline ? (
             <>
               <input type="hidden" name="inSidebar" value={addToSidebar ? "true" : "false"} />
               <label className={dialogStyles.choice} htmlFor={sidebarFieldId}>

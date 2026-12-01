@@ -24,6 +24,20 @@
   line-height: 1.25;
 }
 
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.intro p {
+  color: var(--text-secondary);
+}
+
+.intro a {
+  color: var(--primary);
+}
+
 .form {
   display: flex;
   flex-direction: column;

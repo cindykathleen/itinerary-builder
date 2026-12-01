@@ -19,15 +19,20 @@ import {
   toMinutes,
   type TimelineDay,
 } from "@/lib/timeline";
+import { STAY_BLOCK, STAY_DRAG } from "@/lib/stay-placement";
 import { deleteActivity, scheduleActivity, unscheduleActivity, updateActivity } from "../actions";
+import { stayLaneStyle, useAccommodationStays } from "./AccommodationStays";
 import { closeDialogOnEscape } from "../dialog";
 import dialogStyles from "../dialog.module.css";
+import ActivityDetailDialog, { stayWhen, timelineWhen, type ActivityDetail } from "./ActivityDetailDialog";
 import ActivityEditDialog, { type EditableActivity } from "./ActivityEditDialog";
 import { useActivityHighlight } from "./ActivityHighlight";
+import { useVacationMode, useVacationScroller, VacationDayNav } from "./VacationMode";
 import ActivityCreate, { type ActivitySlot } from "./ActivityCreate";
 import { categoryTextColor } from "./CategoryItem";
 import type { CategoryOption } from "./CategorySelect";
 import type { StopOption } from "./StopSelect";
+import BlockNote from "./BlockNote";
 import DayHeader from "./DayHeader";
 import styles from "./ItineraryTimeline.module.css";
 
@@ -45,7 +50,61 @@ type TimelineActivity = {
   startDate: string | null;
   startTime: string | null;
   endTime: string | null;
+  stays: { id: string; startDate: string; endDate: string }[];
 };
+
+function NowLine({
+  active,
+  dayStartMinutes,
+  dayEndBoundary,
+  timeInterval,
+  rowCount,
+}: {
+  active: boolean;
+  dayStartMinutes: number;
+  dayEndBoundary: number;
+  timeInterval: number;
+  rowCount: number;
+}) {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+
+    const update = () => setNow(new Date());
+    const id = window.setInterval(update, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        update();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [active]);
+
+  if (!active || timeInterval <= 0) {
+    return null;
+  }
+
+  const minutes = now.getHours() * 60 + now.getMinutes();
+
+  if (minutes < dayStartMinutes || minutes >= dayEndBoundary) {
+    return null;
+  }
+
+  return (
+    <div className={styles.nowLineTrack} style={{ gridColumn: 2, gridRow: `2 / ${rowCount + 2}` }}>
+      <div className={styles.nowLine} style={{ top: ((minutes - dayStartMinutes) / timeInterval) * 40 }} />
+    </div>
+  );
+}
 
 function hasDragType(dataTransfer: DataTransfer, type: string) {
   return Array.from(dataTransfer.types).includes(type);
@@ -97,161 +156,6 @@ function cellAtPoint(root: HTMLElement, clientX: number, clientY: number) {
   return null;
 }
 
-function BlockNote({
-  activity,
-  dayIndex,
-  onPlace,
-  onCommit,
-}: {
-  activity: TimelineActivity;
-  dayIndex: number;
-  onPlace: (block: HTMLDivElement) => void;
-  onCommit: (activity: TimelineActivity, note: string) => void;
-}) {
-  const note = activity.note ?? "";
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
-  const onPlaceRef = useRef(onPlace);
-  const revertRef = useRef(false);
-  const savedRef = useRef(note);
-  const commitRef = useRef<(raw: string) => void>(() => {});
-  const [value, setValue] = useState(note);
-
-  useEffect(() => {
-    savedRef.current = note;
-
-    if (document.activeElement === fieldRef.current) {
-      return;
-    }
-
-    setValue(note);
-  }, [note]);
-
-  useEffect(() => {
-    const commitOnOutsidePointer = (event: PointerEvent) => {
-      const field = fieldRef.current;
-
-      if (!field || document.activeElement !== field) {
-        return;
-      }
-
-      if (event.target instanceof Node && field.parentElement?.contains(event.target)) {
-        return;
-      }
-
-      commitRef.current(field.value);
-      field.blur();
-      event.preventDefault();
-      event.stopPropagation();
-
-      const swallow = (followup: Event) => {
-        followup.preventDefault();
-        followup.stopPropagation();
-      };
-      const followups = ["mousedown", "pointerup", "mouseup", "click"] as const;
-
-      for (const type of followups) {
-        document.addEventListener(type, swallow, true);
-      }
-
-      const release = () => {
-        for (const type of followups) {
-          document.removeEventListener(type, swallow, true);
-        }
-      };
-
-      document.addEventListener("pointerup", () => setTimeout(release, 0), { capture: true, once: true });
-      document.addEventListener("pointercancel", () => setTimeout(release, 0), { capture: true, once: true });
-    };
-
-    document.addEventListener("pointerdown", commitOnOutsidePointer, true);
-    return () => document.removeEventListener("pointerdown", commitOnOutsidePointer, true);
-  }, []);
-
-  useLayoutEffect(() => {
-    commitRef.current = (raw: string) => {
-      if (revertRef.current) {
-        return;
-      }
-
-      const next = raw.trim();
-
-      if (next === savedRef.current.trim()) {
-        return;
-      }
-
-      savedRef.current = next;
-      onCommit(activity, next);
-    };
-  });
-
-  useLayoutEffect(() => {
-    onPlaceRef.current = onPlace;
-  }, [onPlace]);
-
-  useLayoutEffect(() => {
-    const field = fieldRef.current;
-    const block = field?.closest(`.${styles.block}`);
-
-    if (!(block instanceof HTMLDivElement) || !field) {
-      return;
-    }
-
-    if (document.activeElement === field || block.matches(":hover")) {
-      onPlaceRef.current(block);
-    }
-  }, [value]);
-
-  return (
-    <div
-      className={styles.blockNote}
-      role="tooltip"
-      data-no-drag
-      onPointerDown={(event) => {
-        event.stopPropagation();
-
-        if (event.target === event.currentTarget) {
-          fieldRef.current?.focus();
-        }
-      }}
-    >
-      <span className={styles.blockNoteSizer} aria-hidden="true">
-        {value}
-        {"\u200b"}
-      </span>
-      <textarea
-        ref={fieldRef}
-        id={`activity-note-${activity.id}-${dayIndex}`}
-        className={styles.blockNoteField}
-        aria-label={`Note for ${activity.name}`}
-        data-no-drag
-        value={value}
-        onPointerDown={(event) => event.stopPropagation()}
-        onChange={(event) => setValue(event.target.value)}
-        onBlur={(event) => {
-          if (revertRef.current) {
-            revertRef.current = false;
-            setValue(note);
-            return;
-          }
-
-          commitRef.current(event.currentTarget.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-          revertRef.current = true;
-          setValue(note);
-          event.currentTarget.blur();
-        }}
-      />
-    </div>
-  );
-}
-
 export default function ItineraryTimeline({
   itineraryId,
   dateStart,
@@ -288,6 +192,8 @@ export default function ItineraryTimeline({
     return slots[slots.length - 1] + timeInterval;
   };
   const timelineRef = useRef<HTMLElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const nowAligned = useRef<string | null>(null);
   const confirmRef = useRef<HTMLDialogElement>(null);
   const createRef = useRef<HTMLDialogElement>(null);
   const draggedIdRef = useRef<string | null>(null);
@@ -314,7 +220,36 @@ export default function ItineraryTimeline({
   const [editToken, setEditToken] = useState(0);
   const [pendingCreate, setPendingCreate] = useState<ActivitySlot | null>(null);
   const [draft, setDraft] = useState<{ date: string; startIndex: number; endIndex: number } | null>(null);
+  const [detail, setDetail] = useState<ActivityDetail | null>(null);
+  const vacation = useVacationMode();
+  const readOnly = vacation.enabled;
+  useVacationScroller(scrollerRef);
   const highlight = useActivityHighlight();
+  const openDetail = (activity: TimelineActivity) => {
+    setDetail({
+      name: activity.name,
+      when: timelineWhen(activity, days, timeFormat) || stayWhen(activity.stays, days),
+      placeId: activity.googlePlaceId,
+      placeName: activity.googlePlaceName,
+      placeAddress: activity.googlePlaceAddress,
+      note: activity.note,
+    });
+  };
+  const stays = useAccommodationStays({
+    itineraryId,
+    days,
+    boardRef: timelineRef,
+    activities,
+    categories,
+    readOnly,
+    onOpen: (activityId) => {
+      const activity = items.find((item) => item.id === activityId);
+
+      if (activity) {
+        openDetail(activity);
+      }
+    },
+  });
   const hoveredId = highlight?.hoveredId ?? null;
   const hoveredPlaceId = highlight?.hoveredPlaceId ?? null;
   const axisKey = overKeys[0] ?? (dragging ? null : pointerKey);
@@ -372,6 +307,33 @@ export default function ItineraryTimeline({
       timeline.scrollBy({ top, left });
     }
   }, [highlight?.source, hoveredId, hoveredPlaceId]);
+
+  useLayoutEffect(() => {
+    if (!readOnly || vacation.date === "" || vacation.date !== vacation.today) {
+      if (vacation.date !== vacation.today) {
+        nowAligned.current = null;
+      }
+
+      return;
+    }
+
+    if (nowAligned.current === vacation.today) {
+      return;
+    }
+
+    const panel = scrollerRef.current?.querySelector<HTMLElement>(
+      `[data-vacation-date="${CSS.escape(vacation.today)}"]`,
+    );
+    const line = panel?.querySelector<HTMLElement>(`.${CSS.escape(styles.nowLine)}`);
+
+    if (!panel || !line) {
+      return;
+    }
+
+    const top = line.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
+    panel.scrollTop = Math.max(0, top - panel.clientHeight * 0.3);
+    nowAligned.current = vacation.today;
+  }, [readOnly, vacation.date, vacation.today]);
 
   useEffect(() => {
     const rememberDrag = (event: globalThis.DragEvent) => {
@@ -651,7 +613,7 @@ export default function ItineraryTimeline({
     setEditToken((token) => token + 1);
   };
 
-  const placeBlockNote = (block: HTMLDivElement) => {
+  const placeBlockNote = (block: HTMLElement) => {
     const note = block.querySelector<HTMLElement>(`.${styles.blockNote}`);
     const timeline = timelineRef.current;
 
@@ -1021,7 +983,12 @@ export default function ItineraryTimeline({
   const allowDrop = (event: DragEvent<HTMLDivElement>, date: string, minutes: number) => {
     const id = draggedIdRef.current;
 
-    if (!id || !hasDragType(event.dataTransfer, "text/plain") || !canPlace(id, date, minutesToTime(minutes))) {
+    if (
+      hasDragType(event.dataTransfer, STAY_BLOCK) ||
+      !id ||
+      !hasDragType(event.dataTransfer, "text/plain") ||
+      !canPlace(id, date, minutesToTime(minutes))
+    ) {
       event.dataTransfer.dropEffect = "none";
       return;
     }
@@ -1051,7 +1018,7 @@ export default function ItineraryTimeline({
 
     try {
       if (activity.inSidebar) {
-        await unscheduleActivity({ itineraryId, id: activity.id });
+        await unscheduleActivity({ itineraryId, id: activity.id, plan: "timeline" });
         return;
       }
 
@@ -1080,46 +1047,94 @@ export default function ItineraryTimeline({
     dayEndBoundary,
   );
 
+  const panels = readOnly ? days.map((day) => [day]) : [days];
+
   return (
     <section
       ref={timelineRef}
-      className={[styles.timeline, dragging ? styles.dragging : "", dropBlocked ? styles.dragBlocked : ""]
+      className={[
+        styles.timeline,
+        readOnly ? styles.timelineVacation : "",
+        dragging ? styles.dragging : "",
+        dropBlocked ? styles.dragBlocked : "",
+      ]
         .filter(Boolean)
         .join(" ")}
       aria-label="Timeline"
       onDragEnter={(event) => {
-        if (hasDragType(event.dataTransfer, "text/plain")) {
+        if (readOnly) {
+          return;
+        }
+
+        if (hasDragType(event.dataTransfer, "text/plain") && !hasDragType(event.dataTransfer, STAY_DRAG)) {
           timelineRef.current?.classList.add(styles.dragging);
           setDragging(true);
         }
       }}
     >
       <div
+        ref={readOnly ? scrollerRef : undefined}
+        className={readOnly ? styles.vacationScroller : styles.vacationPass}
+      >
+      {panels.map((columns) => {
+        const focused = readOnly;
+        const stayPanel = stays.blocksFor(focused ? columns[0].iso : null);
+
+        return (
+          <div
+            key={focused ? columns[0].iso : "all"}
+            className={focused ? styles.vacationPanel : styles.vacationPass}
+            data-vacation-date={focused ? columns[0].iso : undefined}
+            aria-hidden={focused && columns[0].iso !== vacation.date ? true : undefined}
+            inert={focused && columns[0].iso !== vacation.date ? true : undefined}
+          >
+      <div
         className={styles.grid}
-        style={{
-          gridTemplateColumns: `96px repeat(${days.length}, minmax(152px, 1fr))`,
+        style={stayLaneStyle(stayPanel.laneCount, {
+          gridTemplateColumns: `96px repeat(${columns.length}, minmax(${focused ? "0" : "175px"}, 1fr))`,
           gridTemplateRows: `auto repeat(${slots.length}, 40px)`,
-          minWidth: `calc(96px + ${days.length} * 152px)`,
-        }}
+          minWidth: focused ? 0 : `calc(96px + ${columns.length} * 175px)`,
+        })}
       >
         <div className={styles.corner}>
           <span className={styles.srOnly}>Time</span>
         </div>
-        {days.map((day, column) => (
+        {columns.map((day, column) => (
           <div
             key={day.iso}
-            className={[styles.day, axisDate === day.iso ? styles.axis : ""].filter(Boolean).join(" ")}
+            className={[
+              styles.day,
+              axisDate === day.iso ? styles.axis : "",
+              stays.overDates.includes(day.iso) ? styles.dayStayOver : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={{ gridColumn: column + 2, gridRow: 1 }}
+            data-stay-date={day.iso}
+            {...(readOnly ? {} : stays.dayHandlers(day.iso))}
           >
             <DayHeader
               itineraryId={itineraryId}
               date={day.iso}
               label={day.label}
               heading={headings.get(day.iso) ?? ""}
+              readOnly={readOnly}
             />
-            <div className={styles.date}>{day.label}</div>
+            {readOnly ? (
+              <VacationDayNav date={day.iso} label={day.label} />
+            ) : (
+              <div className={styles.date}>{day.label}</div>
+            )}
           </div>
         ))}
+        {stayPanel.blocks}
+        <NowLine
+          active={focused && columns[0].iso === vacation.today}
+          dayStartMinutes={dayStartMinutes}
+          dayEndBoundary={dayEndBoundary}
+          timeInterval={timeInterval}
+          rowCount={slots.length}
+        />
         {slots.map((minutes, row) => (
           <div
             key={minutes}
@@ -1130,10 +1145,10 @@ export default function ItineraryTimeline({
           </div>
         ))}
         {slots.map((minutes, row) =>
-          days.map((day, column) => {
+          columns.map((day, column) => {
             const key = `${day.iso}|${minutes}`;
             const dayEndMinutes = toMinutes(dayEnd);
-            const canDrop = dayEndMinutes !== null && minutes <= dayEndMinutes;
+            const canDrop = !readOnly && dayEndMinutes !== null && minutes <= dayEndMinutes;
 
             return (
               <div
@@ -1162,7 +1177,9 @@ export default function ItineraryTimeline({
                         const id = draggedIdRef.current;
                         const activity = id ? items.find((item) => item.id === id) : undefined;
                         const placement =
-                          activity && hasDragType(event.dataTransfer, "text/plain")
+                          activity &&
+                          hasDragType(event.dataTransfer, "text/plain") &&
+                          !hasDragType(event.dataTransfer, STAY_BLOCK)
                             ? scheduledRange(
                                 activity,
                                 day.iso,
@@ -1207,6 +1224,10 @@ export default function ItineraryTimeline({
                 onDrop={
                   canDrop
                     ? (event) => {
+                        if (hasDragType(event.dataTransfer, STAY_BLOCK)) {
+                          return;
+                        }
+
                         event.preventDefault();
                         setOverKeys([]);
                         const id = event.dataTransfer.getData("text/plain");
@@ -1224,7 +1245,7 @@ export default function ItineraryTimeline({
           }),
         )}
         {draft
-          ? days.map((day, column) => {
+          ? columns.map((day, column) => {
               if (day.iso !== draft.date) {
                 return null;
               }
@@ -1273,7 +1294,9 @@ export default function ItineraryTimeline({
             const first = index === 0;
             const last = index === slices.length - 1;
 
-            if (startIndex < 0 || endIndex <= startIndex) {
+            const column = columns.findIndex((day) => day.iso === days[slice.dayIndex]?.iso);
+
+            if (startIndex < 0 || endIndex <= startIndex || column < 0) {
               return null;
             }
 
@@ -1286,6 +1309,7 @@ export default function ItineraryTimeline({
                 data-activity-id={activity.id}
                 className={[
                   styles.block,
+                  readOnly ? styles.blockReadOnly : "",
                   overlap && overlap.columns > 1 ? styles.blockOverlap : "",
                   movePreview?.id === activity.id ? styles.blockMoving : "",
                   hoveredId === activity.id ||
@@ -1298,35 +1322,60 @@ export default function ItineraryTimeline({
                 aria-label={activity.name}
                 aria-describedby={note ? `activity-note-${activity.id}-${slice.dayIndex}` : undefined}
                 data-place-id={activity.googlePlaceId ?? undefined}
+                tabIndex={readOnly ? 0 : undefined}
                 style={{
-                  gridColumn: slice.dayIndex + 2,
+                  gridColumn: column + 2,
                   gridRow: `${startIndex + 2} / ${endIndex + 2}`,
                   backgroundColor: activity.color,
                   color: categoryTextColor(activity.color) ?? "var(--text-primary)",
                   ...overlapBox(overlap),
                 }}
                 onPointerEnter={(event) => {
-                  placeBlockNote(event.currentTarget);
+                  if (!readOnly) {
+                    placeBlockNote(event.currentTarget);
+                  }
+
                   highlight?.setHoveredId(activity.id, "timeline");
                 }}
                 onPointerLeave={() => highlight?.setHoveredId(null, "timeline")}
-                onFocusCapture={(event) => placeBlockNote(event.currentTarget)}
+                onFocusCapture={(event) => {
+                  if (!readOnly) {
+                    placeBlockNote(event.currentTarget);
+                  }
+                }}
+                onClick={
+                  readOnly
+                    ? () => {
+                        openDetail(activity);
+                      }
+                    : undefined
+                }
+                onKeyDown={
+                  readOnly
+                    ? (event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          openDetail(activity);
+                        }
+                      }
+                    : undefined
+                }
                 onPointerDown={(event) => {
-                  if (event.button !== 0 || (event.target as HTMLElement).closest("[data-no-drag]")) {
+                  if (readOnly || event.button !== 0 || (event.target as HTMLElement).closest("[data-no-drag]")) {
                     return;
                   }
 
                   movePlacedActivity(activity, event);
                 }}
               >
-                {first && days.length > 1 ? (
+                {!readOnly && first && days.length > 1 ? (
                   <span
                     className={`${styles.resizeHandle} ${styles.resizeLeft}`}
                     data-no-drag
                     onPointerDown={(event) => resizeActivityDays(activity, "start", event)}
                   />
                 ) : null}
-                {first ? (
+                {!readOnly && first ? (
                   <span
                     className={`${styles.resizeHandle} ${styles.resizeTop}`}
                     data-no-drag
@@ -1342,32 +1391,33 @@ export default function ItineraryTimeline({
                       <path
                         d="M4 2.75h5.15L12.25 5.9V13.25H4V2.75Z"
                         stroke="currentColor"
-                        strokeWidth="1.5"
+                        strokeWidth="1.25"
                         strokeLinejoin="round"
                       />
                       <path
                         d="M9 2.75V6h3.25"
                         stroke="currentColor"
-                        strokeWidth="1.5"
+                        strokeWidth="1.25"
                         strokeLinejoin="round"
                       />
                       <path
                         d="M6 8.25h4M6 10.5h2.75"
                         stroke="currentColor"
-                        strokeWidth="1.5"
+                        strokeWidth="1.25"
                         strokeLinecap="round"
                       />
                     </svg>
                   </span>
                 ) : null}
-                {note ? (
+                {!readOnly && note ? (
                   <BlockNote
                     activity={activity}
-                    dayIndex={slice.dayIndex}
+                    noteKey={slice.dayIndex}
                     onPlace={placeBlockNote}
                     onCommit={saveActivityNote}
                   />
                 ) : null}
+                {readOnly ? null : (
                 <button
                   className={styles.blockDelete}
                   type="button"
@@ -1378,14 +1428,15 @@ export default function ItineraryTimeline({
                 >
                   ×
                 </button>
-                {last ? (
+                )}
+                {!readOnly && last ? (
                   <span
                     className={`${styles.resizeHandle} ${styles.resizeBottom}`}
                     data-no-drag
                     onPointerDown={(event) => resizeActivity(activity, "end", event)}
                   />
                 ) : null}
-                {last && days.length > 1 ? (
+                {!readOnly && last && days.length > 1 ? (
                   <span
                     className={`${styles.resizeHandle} ${styles.resizeRight}`}
                     data-no-drag
@@ -1397,8 +1448,12 @@ export default function ItineraryTimeline({
           });
         })}
       </div>
+          </div>
+        );
+      })}
+      </div>
 
-      {editing ? (
+      {editing && !readOnly ? (
         <ActivityEditDialog
           key={editing.id}
           itineraryId={itineraryId}
@@ -1409,6 +1464,7 @@ export default function ItineraryTimeline({
         />
       ) : null}
 
+      {readOnly ? null : (
       <ActivityCreate
         itineraryId={itineraryId}
         categories={categories}
@@ -1420,6 +1476,9 @@ export default function ItineraryTimeline({
           setDraft(null);
         }}
       />
+      )}
+
+      <ActivityDetailDialog detail={detail} onClose={() => setDetail(null)} />
 
       <dialog
         ref={confirmRef}

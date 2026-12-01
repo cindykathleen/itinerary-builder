@@ -6,7 +6,8 @@ import { useFormStatus } from "react-dom";
 import { sectionNames } from "@/lib/sections";
 import { saveItinerarySchedule } from "../actions";
 import dialogStyles from "../dialog.module.css";
-import SectionListEditor from "../SectionListEditor";
+import PlanningStyleFields from "../PlanningStyleFields";
+import type { PlanningStyle } from "../PlanningStyleFields";
 
 function isEndTimeBeforeStart(start: string, end: string) {
   return Boolean(start && end && end <= start);
@@ -39,8 +40,6 @@ function addPlaces(existing: string[], raw: string) {
 
   return { places, draft };
 }
-
-type PlanningMode = "timeline" | "sections";
 
 type SectionDraft = {
   key: string;
@@ -86,7 +85,9 @@ export default function ItineraryScheduleSetup({
   const placeInputRef = useRef<HTMLInputElement>(null);
   const [places, setPlaces] = useState<string[]>([]);
   const [placeDraft, setPlaceDraft] = useState("");
-  const [planningMode, setPlanningMode] = useState<PlanningMode>("timeline");
+  const [style, setStyle] = useState<PlanningStyle>("timeline");
+  const [includeTimeline, setIncludeTimeline] = useState(true);
+  const [includeSections, setIncludeSections] = useState(false);
   const [sections, setSections] = useState<SectionDraft[]>([{ key: "section-1", name: "" }]);
   const [nextSectionKey, setNextSectionKey] = useState(2);
   const [dayStart, setDayStart] = useState("");
@@ -96,9 +97,12 @@ export default function ItineraryScheduleSetup({
   const hasPlace = places.length > 0 || placeDraft.trim() !== "";
   const sectionError = sectionListError(sections.map((section) => section.name));
   const timelineReady = dayStart !== "" && dayEnd !== "" && timeInterval !== "" && !timeRangeError;
+  const sectionsReady = sectionsAreValid(sections.map((section) => section.name));
   const canSubmit =
     hasPlace &&
-    (planningMode === "timeline" ? timelineReady : sectionsAreValid(sections.map((section) => section.name)));
+    (includeTimeline || includeSections) &&
+    (!includeTimeline || timelineReady) &&
+    (!includeSections || sectionsReady);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -138,9 +142,13 @@ export default function ItineraryScheduleSetup({
       return;
     }
 
-    setTimeRangeValidity(dayStart, dayEnd);
+    if (includeTimeline) {
+      setTimeRangeValidity(dayStart, dayEnd);
+    } else {
+      endTimeRef.current?.setCustomValidity("");
+    }
 
-    if (timeRangeError) {
+    if (includeTimeline && timeRangeError) {
       event.preventDefault();
       endTimeRef.current?.reportValidity();
     }
@@ -239,139 +247,37 @@ export default function ItineraryScheduleSetup({
             </div>
           </div>
 
-          <fieldset className={dialogStyles.fieldset}>
-            <legend>
-              Planning style <span className="required">*</span>
-            </legend>
-            <p className={dialogStyles.note}>This choice is locked after you save.</p>
-            <div className={dialogStyles.choices}>
-              <label className={dialogStyles.choice}>
-                <input
-                  type="radio"
-                  name="planningMode"
-                  value="timeline"
-                  checked={planningMode === "timeline"}
-                  onChange={() => setPlanningMode("timeline")}
-                />
-                Timeline
-              </label>
-              <label className={dialogStyles.choice}>
-                <input
-                  type="radio"
-                  name="planningMode"
-                  value="sections"
-                  checked={planningMode === "sections"}
-                  onChange={() => setPlanningMode("sections")}
-                />
-                Sections
-              </label>
-            </div>
-          </fieldset>
-
-          {planningMode === "sections" ? (
-            <div className={dialogStyles.field}>
-              <span id="schedule-sections-label">
-                Sections <span className="required">*</span>
-              </span>
-              <p id="schedule-sections-help" className={dialogStyles.note}>
-                Use names like Morning, Afternoon, and Night when the plan should stay loose.
-              </p>
-              <SectionListEditor
-                sections={sections}
-                labelledBy="schedule-sections-label"
-                describedBy="schedule-sections-help"
-                canAdd={sections.length < 12}
-                onChange={setSections}
-                onAdd={() => {
-                  const key = `section-${nextSectionKey}`;
-                  setNextSectionKey((current) => current + 1);
-                  setSections((current) => [...current, { key, name: "" }]);
-                }}
-              />
-              {sectionError ? (
-                <p className={dialogStyles.hint} role="alert">
-                  {sectionError}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {planningMode === "timeline" ? (
-          <>
-          <div className={dialogStyles.field}>
-            <label htmlFor="schedule-day-start">
-              Day start <span className="required">*</span>
-            </label>
-            <input
-              id="schedule-day-start"
-              name="dayStart"
-              type="time"
-              value={dayStart}
-              onChange={(event) => {
-                const value = event.target.value;
-                setDayStart(value);
-                setTimeRangeValidity(value, dayEnd);
-              }}
-              required
-            />
-          </div>
-
-          <div className={dialogStyles.field}>
-            <label htmlFor="schedule-day-end">
-              Day end <span className="required">*</span>
-            </label>
-            <input
-              id="schedule-day-end"
-              name="dayEnd"
-              type="time"
-              ref={endTimeRef}
-              value={dayEnd}
-              onChange={(event) => {
-                const value = event.target.value;
-                setDayEnd(value);
-                setTimeRangeValidity(dayStart, value);
-              }}
-              required
-              aria-invalid={timeRangeError || undefined}
-              aria-describedby={timeRangeError ? "schedule-time-error" : undefined}
-            />
-            {timeRangeError ? (
-              <p id="schedule-time-error" className={dialogStyles.hint} role="alert">
-                Day end must be later than the day start.
-              </p>
-            ) : null}
-          </div>
-
-          <fieldset className={dialogStyles.fieldset}>
-            <legend>
-              Time interval <span className="required">*</span>
-            </legend>
-            <div className={dialogStyles.choices}>
-              <label className={dialogStyles.choice}>
-                <input
-                  type="radio"
-                  name="timeInterval"
-                  value="30"
-                  checked={timeInterval === "30"}
-                  onChange={(event) => setTimeInterval(event.target.value)}
-                  required
-                />
-                30m
-              </label>
-              <label className={dialogStyles.choice}>
-                <input
-                  type="radio"
-                  name="timeInterval"
-                  value="60"
-                  checked={timeInterval === "60"}
-                  onChange={(event) => setTimeInterval(event.target.value)}
-                />
-                1hr
-              </label>
-            </div>
-          </fieldset>
-          </>
-          ) : null}
+          <PlanningStyleFields
+            idPrefix="schedule"
+            style={style}
+            onStyleChange={setStyle}
+            includeTimeline={includeTimeline}
+            includeSections={includeSections}
+            onIncludeTimelineChange={setIncludeTimeline}
+            onIncludeSectionsChange={setIncludeSections}
+            dayStart={dayStart}
+            dayEnd={dayEnd}
+            timeInterval={timeInterval}
+            onDayStartChange={(value) => {
+              setDayStart(value);
+              setTimeRangeValidity(value, dayEnd);
+            }}
+            onDayEndChange={(value) => {
+              setDayEnd(value);
+              setTimeRangeValidity(dayStart, value);
+            }}
+            onTimeIntervalChange={setTimeInterval}
+            endTimeRef={endTimeRef}
+            timeRangeError={timeRangeError}
+            sections={sections}
+            onSectionsChange={setSections}
+            onAddSection={() => {
+              const key = `section-${nextSectionKey}`;
+              setNextSectionKey((current) => current + 1);
+              setSections((current) => [...current, { key, name: "" }]);
+            }}
+            sectionError={sectionError}
+          />
         </div>
 
         <div className={dialogStyles.actions}>
